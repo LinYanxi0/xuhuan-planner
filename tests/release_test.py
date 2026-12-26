@@ -11,19 +11,31 @@ from github_release import missing
 
 class ReleaseTests(unittest.TestCase):
     def test_semver(self):
-        self.assertEqual(ver.bump("1.1.1", "patch"), "1.1.2")
-        self.assertEqual(ver.bump("1.1.1", "minor"), "1.2.0")
-        self.assertEqual(ver.bump("1.1.1", "major"), "2.0.0")
+        self.assertEqual(ver.version_tuple("1.3.0"), (1, 3, 0))
         with self.assertRaises(ValueError):
-            ver.bump("01.1.0", "patch")
+            ver.version_tuple("01.1.0")
+
+    def test_maintenance_keeps_version_and_history(self):
+        text = "# 更新记录\n\n## 1.3.0 - 2026-12-26\n\n- 整队导入\n\n## 1.0.0\n\n- 初版\n"
+        args = ("1.3.0", "1.3.0", ["构建检查", "构建检查"], "2026-12-27")
+        result = ver.make_log(text, *args)
+        self.assertEqual(result, text.replace("- 整队导入", "- 整队导入\n- 构建检查"))
+        self.assertEqual(ver.make_log(result, *args), result)
+        with self.assertRaises(ValueError):
+            ver.make_log(result, "1.3.0", "1.2.0", ["内容"], "2026-12-27")
+
+    def test_version_must_match_development(self):
+        with self.assertRaises(ValueError):
+            ver.stamp("# 更新记录\n\n## 99.10.1 - 2026-12-26\n\n- 错误版本\n")
 
     def test_repeat_and_conflict(self):
         original = "# 更新记录\n\n## 1.0.0\n\n- 初版\n"
-        args = ("1.0.0", "minor", ["新增清空队伍"], "2026-12-26")
+        args = ("1.0.0", "1.3.0", ["新增整队导入"], "2026-12-26")
         new = ver.make_log(original, *args)
+        self.assertEqual(ver.latest(new)["version"], "1.3.0")
         self.assertEqual(ver.make_log(new, *args), new)
         with self.assertRaises(ValueError):
-            ver.make_log(new, "1.0.0", "minor", ["冲突"], "2026-12-26")
+            ver.make_log(new, "1.0.0", "1.3.0", ["冲突"], "2026-12-26")
         with self.assertRaises(ValueError):
             ver.latest(new + "\n## 1.0.0\n\n- 重复版本")
 
@@ -31,8 +43,8 @@ class ReleaseTests(unittest.TestCase):
         meta = ver.check()
         self.assertTrue(meta["changes"])
         for page in ("index.html", "plan.html"):
-            self.assertIn('src="version.js"', (ROOT / "web" / page).read_text(encoding="utf-8"))
-        self.assertIn("XH_BUILD", (ROOT / "web/site.js").read_text(encoding="utf-8"))
+            self.assertIn('src="site.js"', (ROOT / "web" / page).read_text(encoding="utf-8"))
+        self.assertEqual(ver.feature_version(), meta["version"])
 
     def test_missing_only(self):
         want = {"zip": "hash-A", "sum": "hash-B"}

@@ -13,7 +13,7 @@ const body=f=>{
 const logo="data:image/svg+xml;base64,"+Buffer.from(text("logo.svg")).toString("base64");
 const boot=`const inPlan=location.hash==="#plan"||location.hash.startsWith("#p=");document.body.dataset.page=inPlan?"plan":"guide";document.body.append(document.getElementById(inPlan?"live":"quick").content.cloneNode(true));window.addEventListener("hashchange",()=>location.reload());`;
 const files=[...text("plan.html").matchAll(/<script defer src="([a-z0-9-]+\.js)"><\/script>/g)].map(m=>m[1]);
-if(files.at(-1)!=="site.js"||!files.includes("transfer.js")||!files.includes("version.js"))throw new Error("Unexpected script manifest");
+if(files.at(-1)!=="site.js"||!files.includes("transfer.js"))throw new Error("Unexpected script manifest");
 const sources=[boot,...files.map(f=>f!=="site.js"?text(f):text(f)
   .replaceAll('href="index.html"','href="#guide"').replaceAll('href="plan.html"','href="#plan"')
   .replace('?"index.html":"plan.html"','?"#guide":"#plan"')

@@ -33,7 +33,7 @@ python -m http.server 8080 --bind 127.0.0.1 --directory web
 
 ## 版本和发布
 
-页脚「本版更新」、离线包文件名和 Release 说明取自同一份 [更新记录](CHANGELOG.md)。仓库的 [GitHub Actions](https://github.com/Tomiko111/xuhuan-planner/actions/workflows/release.yml) 会验证主分支上的提交，收到正式版本标签时自动生成 ZIP、SHA-256 校验文件和 GitHub Release。正式站点由维护者在发布流程中通过独立授权部署，公开仓库没有托管凭据。详细步骤见 [部署与维护](docs/DEPLOY.md)。
+版本号由功能开发确定。主体功能不变时，维护记录写在 [更新记录](CHANGELOG.md) 的当前版本下，保留原标签和下载链接。仓库的 [GitHub Actions](https://github.com/Tomiko111/xuhuan-planner/actions/workflows/release.yml) 会验证主分支上的提交，收到新的正式版本标签时自动生成 ZIP、SHA-256 校验文件和 GitHub Release。正式站点由维护者在发布流程中通过独立授权部署，公开仓库没有托管凭据。详细步骤见 [部署与维护](docs/DEPLOY.md)。
 
 ## 维护与开发
 

@@ -16,11 +16,11 @@ PORTABLE = "虚环养成助手.html"
 WEB = (
     "index.html plan.html logo.svg site.css engine.js growth.js catalog.js "
     "title-reader.js scan.js strokes.js overview.js player-features.js review.js "
-    "daily.js data-ui.js transfer.js version.js site.js _headers"
+    "daily.js data-ui.js transfer.js site.js _headers"
 ).split()
 SOURCES = [
     "LICENSE", "README.md", "CHANGELOG.md", "NOTICE.md", "CONTRIBUTING.md",
-    "SECURITY.md", "PRIVACY.md", "docs/DEPLOY.md", ".gitignore", ".gitattributes",
+    "SECURITY.md", "PRIVACY.md", "docs/DEPLOY.md", "docs/version.json", ".gitignore", ".gitattributes",
     ".github/ISSUE_TEMPLATE/bug.yml", ".github/ISSUE_TEMPLATE/data.yml",
     ".github/PULL_REQUEST_TEMPLATE.md", "tests/app.test.cjs",
     "scripts/offline.mjs", "scripts/release.py", "scripts/versioning.py",

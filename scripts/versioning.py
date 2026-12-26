@@ -1,4 +1,4 @@
-"""Prepare a new release from the last CHANGELOG entry. No credentials required."""
+"""Record the feature version supplied by development. Never infer a version bump."""
 from __future__ import annotations
 
 import argparse
@@ -10,7 +10,8 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 LOG = ROOT / "CHANGELOG.md"
-BUILD = ROOT / "web" / "version.js"
+BUILD = ROOT / "docs" / "version.json"
+WEB = ROOT / "web"
 SEMVER = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
 HEADER = re.compile(rf"^## ({SEMVER})(?: - (\d{{4}}-\d{{2}}-\d{{2}}))? *$", re.M)
 TITLE = "# 更新记录"
@@ -22,12 +23,14 @@ def version_tuple(text):
     return tuple(map(int, text.split(".")))
 
 
-def bump(old, level):
-    parts = list(version_tuple(old))
-    pos = {"major": 0, "minor": 1, "patch": 2}[level]
-    parts[pos] += 1
-    parts[pos + 1:] = [0] * (2 - pos)
-    return ".".join(map(str, parts))
+def feature_version():
+    """Both page footers must match the explicit version supplied for publishing."""
+    source = (WEB / "site.js").read_text(encoding="utf-8-sig")
+    lines = [s for s in source.splitlines() if 'querySelector("footer").innerHTML' in s]
+    values = re.findall(rf"v({SEMVER})(?![.0-9])", "\n".join(lines))
+    if len(values) != 2 or values[0] != values[1]:
+        raise ValueError("Check the feature version on both pages before publishing")
+    return values[0]
 
 
 def latest(text):
@@ -47,20 +50,29 @@ def latest(text):
     return {"version": top[1], "date": top[2], "changes": changes}
 
 
-def make_log(text, old, level, changes, day):
-    changes = [v.strip() for v in changes]
+def make_log(text, old, target, changes, day):
+    if version_tuple(target) < version_tuple(old):
+        raise ValueError("Refuse a downgrade in the release workflow")
+    changes = list(dict.fromkeys(v.strip() for v in changes))
     if not changes or any(not s or len(s) > 280 or "\n" in s or "\r" in s for s in changes):
         raise ValueError("Write one short, public change per line")
     prev = latest(text)
-    new = bump(old, level)
-    if prev["version"] == new and prev["changes"] == changes:
+    if prev["version"] == target and prev["changes"] == changes:
         return text
     if prev["version"] != old:
         raise ValueError("Expected base version differs. Recheck the last published version.")
     if not prev["date"] and old != "1.0.0":
         raise ValueError("Date required for releases after 1.0.0")
+    if target == old:
+        extra = [s for s in changes if s not in prev["changes"]]
+        if not extra:
+            return text
+        following = list(HEADER.finditer(text))[1:]
+        end = following[0].start() if following else len(text)
+        prefix = text[:end].rstrip() + "\n" + "".join("- " + s + "\n" for s in extra)
+        return prefix + ("\n" + text[end:] if following else "")
     items = "\n".join("- " + s for s in changes)
-    block = f"## {new} - {date.fromisoformat(day).isoformat()}\n\n{items}"
+    block = f"## {target} - {date.fromisoformat(day).isoformat()}\n\n{items}"
     return f"{TITLE}\n\n{block}\n\n{text[len(TITLE):].lstrip()}"
 
 
@@ -69,8 +81,8 @@ def canonical(path):
 
 
 def asset_digest():
-    """Fingerprint the deployed files. The generated stamp and host-specific headers are excluded."""
-    assets = sorted(x for x in BUILD.parent.iterdir() if x.name not in ("version.js", "_headers"))
+    """Fingerprint the deployed files, excluding host-specific headers."""
+    assets = sorted(x for x in WEB.iterdir() if x.name != "_headers")
     digest = hashlib.sha256()
     for f in assets:
         if f.is_symlink() or not f.is_file():
@@ -81,26 +93,27 @@ def asset_digest():
 
 def stamp(log_text):
     info = latest(log_text)
-    info["assetsSha256"] = asset_digest()
-    return '"use strict";\nconst XH_BUILD = Object.freeze(' + json.dumps(info, ensure_ascii=False, separators=(",", ":")) + ');\n'
+    if info["version"] != feature_version():
+        raise ValueError("The requested version must match the feature version in web/site.js")
+    return json.dumps({"version": info["version"], "assetsSha256": asset_digest()}, indent=2) + "\n"
 
 
 def check():
     log = LOG.read_text(encoding="utf-8")
     meta = latest(log)
     if not meta["date"] or BUILD.read_text(encoding="utf-8") != stamp(log):
-        raise ValueError("Run versioning.py with the intended level and public notes. The web stamp differs.")
+        raise ValueError("Run versioning.py with the feature version and public notes to refresh docs/version.json")
     return meta
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--from-version", required=True)
-    p.add_argument("--level", required=True, choices=["patch","minor","major"])
+    p.add_argument("--version", required=True, help="Exact version from feature development, including unchanged versions")
     p.add_argument("--change", action="append", required=True)
     p.add_argument("--date", default=date.today().isoformat())
     args = p.parse_args()
-    log = make_log(LOG.read_text(encoding="utf-8"),args.from_version,args.level,args.change,args.date)
+    log = make_log(LOG.read_text(encoding="utf-8"),args.from_version,args.version,args.change,args.date)
     build = stamp(log)
     LOG.write_text(log, encoding="utf-8", newline="\n")
     BUILD.write_text(build, encoding="utf-8", newline="\n")

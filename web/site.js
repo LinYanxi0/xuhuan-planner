@@ -23,17 +23,7 @@ $("top").innerHTML=`<div class="topinner"><a class="brand" href="index.html"><im
 <nav aria-label="主导航">${nav("guide","养成速查","book")}${nav("plan","实时排班","calendar")}</nav>
 ${page==="plan"?'<button type="button" id="share" class="btn soft end">'+icon("copy")+'进度与隐私</button>':'<a class="end ghost btn" href="plan.html" id="resume"></a>'}</div>`;
 document.querySelectorAll("[data-icon]").forEach(q=>q.insertAdjacentHTML("afterbegin",icon(q.dataset.icon)));
-const foot=document.querySelector("footer");
-foot.innerHTML=page==="plan"?'<span id="disk">进度保存在当前浏览器。用「进度与隐私」转移或清除。</span><a href="index.html">查看速查</a>':'<span>虚环 · 非官方养成工具</span><a href="plan.html">进入实时排班</a>';
-const historyPanel=document.createElement("details"),releaseHead=document.createElement("summary"),releaseItems=document.createElement("ul");
-historyPanel.id="releaseHistory";
-releaseHead.textContent="v"+XH_BUILD.version+" · 本版更新";
-document.documentElement.dataset.version=XH_BUILD.version;
-for(const change of XH_BUILD.changes){
- const li=document.createElement("li");li.textContent=change;releaseItems.append(li);
-}
-const releaseDate=document.createElement("small");releaseDate.textContent="发布于 "+XH_BUILD.date;
-historyPanel.append(releaseHead,releaseDate,releaseItems);foot.prepend(historyPanel);
+document.querySelector("footer").innerHTML=page==="plan"?'<span id="disk">v1.3.0 · 进度保存在当前浏览器。用「进度与隐私」转移或清除。</span><a href="index.html">查看速查</a>':'<span>虚环 · 非官方养成工具　v1.3.0</span><a href="plan.html">进入实时排班</a>';
 const key="xh.plan.v2",prefs="xh.guide.v1",names=["无","小播","中播","大播"],C=[[1,"单核"],[2,"双核"]],T=[[50,"−50"],[60,"−60"]],K=[[1,"小播"],[2,"中播"],[3,"大播"]];
 const esc=v=>String(v).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
 let teamNames=E.examples.slice();
