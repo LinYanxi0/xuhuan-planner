@@ -800,3 +800,9 @@ article.omit .scanCard{opacity:.5}
 .squadCard .statInputs label:last-child{color:var(--amber)}
 .squadCard .statInputs label:last-child input{border-color:#876d44}
 @media(min-width:741px){.squadCard .playerCard{grid-template-columns:clamp(208px,27vw,290px) minmax(0,1fr);gap:20px}}
+#releaseHistory{max-width:48%;min-width:160px}
+#releaseHistory summary{justify-content:flex-start;gap:12px;color:var(--green)}
+#releaseHistory small{display:block;margin:8px 0}
+#releaseHistory ul{padding-left:1.25rem;color:var(--muted);font-size:.9rem;margin:8px 0}
+#releaseHistory li+li{margin-top:5px}
+@media(max-width:740px){#releaseHistory{width:100%;max-width:none}}

@@ -8,7 +8,7 @@
 
 ```sh
 node --test tests/app.test.cjs
-python scripts/release.py
+python -B scripts/release.py
 python -m http.server 8080 --bind 127.0.0.1 --directory web
 ```
 
@@ -38,19 +38,37 @@ python -m http.server 8080 --bind 127.0.0.1 --directory web
 - 域名、代码仓库和发布账号开启双因素认证，妥善保管恢复码。授权按需分配，离职或不再维护时撤销。GitHub 支持 [双因素认证](https://docs.github.com/en/authentication/securing-your-account-with-two-factor-authentication-2fa/configuring-two-factor-authentication) 及 [阻止推送暴露私人邮箱的提交](https://docs.github.com/en/account-and-profile/how-tos/email-preferences/blocking-command-line-pushes-that-expose-your-personal-email-address)。
 - 对 `main` 限制强制推送和删除。多人合作时要求审查与检查通过，单人项目注意不要设置自己无法满足的批准条件。参考 [受保护分支](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)。
 - 仓库设置中按可用性开启 [密钥推送保护](https://docs.github.com/en/code-security/concepts/secret-security/push-protection) 和 [私密安全报告](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/configure-vulnerability-reporting/configure-for-a-repository)。检查每个外部变更，尤其是自动化脚本和新增网络请求。
-- 首版没有自动执行的远程发布工作流。若以后启用 GitHub Actions，按 [安全使用建议](https://docs.github.com/en/actions/reference/security/secure-use) 限制令牌权限、固定依赖版本，避免让未经信任的拉取请求访问部署密钥。
+- 发布工作流只响应主分支推送和正式版本标签，不运行定时任务。按 [安全使用建议](https://docs.github.com/en/actions/reference/security/secure-use) 限制令牌权限、固定依赖版本，避免让未经信任的拉取请求访问部署密钥。
 - 用响应头限制第三方脚本、向外连接、被嵌入、摄像头和定位。随包提供 `web/_headers` 供兼容静态主机使用。部署后在浏览器网络面板检查真实响应头。HTML 内的 meta 规则只能覆盖部分功能。参考 [静态响应头](https://developers.cloudflare.com/pages/configuration/headers/)。
 - 日志只保留排障所需的最少信息。不要录制完整 URL、截图、剪贴板或输入内容。公开反馈只用模拟数据。若密钥意外进入提交，应立刻撤销并替换，排查后再清理历史，不能只删文件。
+
+## 维护者发布流程
+
+以 GitHub 的 `main` 为唯一发布源。每次完成改动后选择补丁、次版本或主版本，分别对应兼容修复、兼容新增功能和不兼容改动。按 [语义化版本](https://semver.org/lang/zh-CN/) 递增。只在确认发布的改动上执行，日常查询、草稿和试验不发版。
+
+以下是从 1.1.0 升级到 1.1.1 的示例，先替换版本和说明。
+
+```sh
+python -B scripts/versioning.py --from-version 1.1.0 --level patch --change "修正一项计算规则"
+python -B scripts/release.py
+```
+
+- `versioning.py` 向 `CHANGELOG.md` 追加一段带日期的公开说明，刷新 `web/version.js`。若版本与说明相同，再次运行不会重复升级。若目标标签已发布，请创建更高版本。
+- `release.py` 仅打包清单中的文件。网页内容或版本号发生未登记改动时，构建会失败。新增源码文件需同步更新打包清单，避免上传个人文件或遗漏依赖。
+- 推送主分支触发只读验证。检查通过后，从相同提交导出静态文件，用站点所有者独立的授权发布到原站点，再检查在线页脚与页面功能。仅推送普通提交不会发布线上网页。
+- 验证网页通过后，将同一提交标记为 `vX.Y.Z`，推送该标签。工作流再次校验版本、构建 ZIP 并上传两个附件，发布前先检查 GitHub 返回的 SHA-256。发布任务只在需要写入 Release 的步骤使用自动生成的 GitHub 令牌，外部托管凭据不进入仓库。
+- 发生中断时先查 [工作流运行记录](https://github.com/Tomiko111/xuhuan-planner/actions)。修复环境问题后重跑同一次失败的标签工作流。只补同一版本缺失的附件。已有文件散列不同会中止，不自动覆盖。若需要修改代码，另发补丁版本。
+- 没有自动定期巡检。需要排查时，再检查在线版本、已发布附件、未解决的反馈与安全设置。
 
 ## 发布与回滚
 
 1. 在分支中修复问题，更新测试与 `CHANGELOG.md`。检查差异，避免引入本地数据。
 2. 在干净源码上生成 ZIP。验证解压、离线运行和在线预览。确认分享内容与 [隐私说明](../PRIVACY.md) 一致。
-3. 用版本号创建标签与 GitHub Release，附件选择脚本生成的 ZIP 和 SHA-256 文件。GitHub 自带的 Source code 包不包含现场生成的单文件版。
-4. 记录线上版本号。把同一版本的网页部署到正式站点，再用无登录浏览器检查。GitHub 提交与独立站点不会天然同步。
+3. 完成主分支验证和站点部署，再由版本标签触发 GitHub Release。GitHub 自带的 Source code 包不含生成的单文件版。
+4. 从 Release 下载附件，检查哈希、源码与网页内容一致。若托管平台和 GitHub 状态不同，记录两者的版本再恢复发布。
 5. 如出现错误，先回滚到上一个可用部署，再发布修复版本。保留旧发布包，不改写已经公开的版本。回退前评估旧版本读取新版存档的兼容性。
 
-## 日常节奏
+## 手动检查建议（未启用定时任务）
 
 | 时间 | 检查项 |
 | --- | --- |
