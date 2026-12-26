@@ -13,7 +13,7 @@
 <body data-page="plan">
 <header id="top"></header>
 <main class="planner">
-  <div class="row plantop"><div><div class="eyebrow">队伍培养手册 <i></i> PLANNER</div><h1>实时排班</h1></div>
+  <div class="row plantop"><div><div class="eyebrow">队伍培养手册 <i></i> PLANNER</div><div class="plannerTitle"><h1>实时排班</h1><button type="button" id="setDay" class="textbtn" data-icon="calendar">设置天数</button></div></div>
     <div class="row actions"><button id="teamEdit" class="btn soft" data-icon="group">队员设置</button><button id="profileEdit" class="btn soft" data-icon="gym">专长与训练</button><button id="undo" class="btn soft" data-icon="undo">撤回上一步</button><button class="btn soft" id="reset" data-icon="reset">重新开局</button><button class="btn soft clearRosterBtn" id="clearRoster" type="button">清空队员设置</button></div>
   </div>
   <section class="panel" id="emptyTeam" hidden>
@@ -36,7 +36,8 @@
         <div class="step daystep"><button type="button" data-inc="-1" aria-label="前一养成日">−</button><input id="day" type="number" inputmode="numeric" min="1" max="10" step="1" required><button type="button" data-inc="1" aria-label="后一养成日">＋</button></div>
         <div id="lineup" class="row"></div>
         <div class="timeline" id="timeline"></div>
-        <div class="helper">跳转保留输入的压力。比赛日不计入养成日。</div>
+        <div class="helper">这里不计比赛日。更改天数保留全部已填数据。</div>
+        <button type="button" class="calendarLink" id="midStart">从中途接入 · 按关卡天数选择</button>
         <hr>
         <div class="row field"><span>核心阵容</span><div class="seg" id="n" role="group" aria-label="核心阵容"></div></div>
         <div id="leaders" class="leaderFields">
@@ -153,7 +154,7 @@
     <div class="row topwrap scanConfig" id="scanConfig"><label>参播上限<select id="scanLimit"><option value="1">1 人</option><option value="2">2 人</option><option value="3">3 人</option><option value="4">4 人</option></select></label>
       <label id="keepRow"><input id="keepCards" type="checkbox" checked><span id="keepText"></span></label>
     </div>
-    <div id="playerNote" hidden><div id="overviewTotal"></div><label id="keepPinLabel"><input type="checkbox" id="preservePins">保留当前手动指定的白天安排</label></div>
+    <div id="playerNote" hidden><label class="scanDate" for="scanDay">导入到哪一天<select id="scanDay"></select></label><div id="overviewTotal"></div><label id="keepPinLabel"><input type="checkbox" id="preservePins">保留当前手动指定的白天安排</label></div>
     <div id="scanItems"></div>
     <div class="helper">识别只在本机浏览器运行。原图不会上传，也不会存入进度链接。</div>
   </div>
@@ -201,7 +202,8 @@
   <h2 id="clearTitle">清空队员设置？</h2>
   <p>移除四名队员及其属性、专长、训练设置、压力、禁训和备注。重置核心选择，取消当天的指定动作、主持人及事件修正。</p>
   <p id="keepProgress"></p>
-  <label class="resetProgressLabel"><input id="clearRun" type="checkbox"><span>同时重置本关进度，从第 1 养成日开始</span></label>
+  <label class="resetProgressLabel"><input id="clearRun" type="checkbox"><span>同时重置本关进度，可选择起始天数</span></label>
+  <label id="clearStart" class="dateLabel" hidden>起始天数<select id="clearDay"></select></label>
   <p class="helper" id="clearSummary" aria-live="polite"></p>
   <p class="helper">自定义直播模板与名称纠正记录会保留。清空后可撤回。</p>
   <div class="row actions"><button type="button" id="cancelClear" class="btn soft" autofocus>取消</button><button type="button" id="confirmClear" class="btn">确认清空</button></div>
@@ -225,5 +227,13 @@
   <div class="row exFoot"><button id="wipe" type="button" class="btn soft">清除本机数据</button><button id="exLoad" type="button" class="btn soft">载入进度</button></div>
   <p class="helper" id="exInfo" role="status"></p>
 </dialog>
-<dialog id="modal"><h2 id="mtitle"></h2><p id="mtext"></p><textarea hidden id="address" readonly aria-label="进度链接"></textarea><div class="row actions"><button id="cancel" class="btn soft">取消</button><button id="confirm" class="btn primary">确定</button></div></dialog>
+<dialog id="calendarDialog" aria-labelledby="dateTitle">
+  <div class="row dateHead"><h2 id="dateTitle" data-icon="calendar">设置天数</h2><button type="button" id="closeDates" aria-label="关闭日期选择">×</button></div>
+  <p id="dateHelp">按游戏里的关卡天数选择，比赛日也算一天。</p>
+  <div class="dateGrid" id="dateChoices" role="group" aria-label="选择关卡日期"></div>
+  <div id="dateSelection" aria-live="polite"></div>
+  <p class="helper">保留队伍、压力、属性、直播、手动安排和原有目标。不会补算跳过的行动、比赛或减压。若目标不同，可在「本轮条件」单独修改。</p>
+  <div class="row actions"><button id="cancelDates" class="btn soft" type="button">取消</button><button id="applyDay" class="btn primary" type="button">仅修改天数</button></div>
+</dialog>
+<dialog id="modal"><h2 id="mtitle"></h2><p id="mtext"></p><label class="dateLabel" id="restartAt" hidden>起始天数（含比赛日）<select id="startDay"></select></label><textarea hidden id="address" readonly aria-label="进度链接"></textarea><div class="row actions"><button id="cancel" class="btn soft">取消</button><button id="confirm" class="btn primary">确定</button></div></dialog>
 </body></html>

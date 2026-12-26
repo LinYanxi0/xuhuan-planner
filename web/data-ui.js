@@ -233,10 +233,10 @@ function rowCheck(name,desc,known,done){
      <p class="helper">点任一数值即可修正今天的增减，明天恢复自动估算。${card?"主持人同时拿参与者和主持人两份加成。":"快捷模式按主训练比例估算直播加成，未知收益未计入。"}等级由圆环进度推算，仅供参考。未录入起点时仅显示累计增量。</p>`;
  }
  function render(o,z){
-  const s=o.sim,live=s.shows.length>0,night=!!o.phase,m=!!o.match;
+  const s=o.sim,live=s.shows.length>0,night=!!o.phase,direct=!!o.directMatch,m=!!o.match||direct;
   document.querySelector(".workspace").hidden=m;
   $("finish").hidden=!m;
-  $("profileEdit").hidden=$("teamEdit").hidden=night;
+  $("profileEdit").hidden=$("teamEdit").hidden=night||!!o.complete;
   $("rounds").value=s.rounds;$("rounds").disabled=night;$("day").max=2*s.rounds;
   for(const f of ["k","nextK"])for(const b of $(f).children)b.disabled=night||(+b.value>s.limit);
   $("fast").hidden=live;$("oldNeed").hidden=s.goal.value!==null;
@@ -252,7 +252,8 @@ function rowCheck(name,desc,known,done){
   }
   $("showResult").hidden=!z||!live;
   $("todayNumbers").hidden=!z;
-  if(!z)return;
+  if(!z&&!direct)return;
+  if(!direct){
   const gain=E.calc(o,z),card=E.showOf(o,z);
   if(card)$("showResult").innerHTML=`<div class="row topwrap"><strong>${esc(card.title)} · ${dname(z.anchor)} 主持</strong><span>${E.num[z.L]} / ${s.limit} 人</span></div>
     <div class="specs">${abbr(s,z.L,card.req)}</div>
@@ -264,19 +265,32 @@ function rowCheck(name,desc,known,done){
   $("dayEdits").textContent=edited?"今日已修正 "+n+" 项 · 仅当天有效":night?"遇到事件？可按实际结果修正":"自动估算 · 可按事件修正";
   $("dayEdits").classList.toggle("green",edited);
   $("gain").innerHTML=[["训练人次",gain.count,"人次"],["核心意志",signed(gain.will),"点"],["全队感知",signed(gain.per),"点"]].map(([n,v,u])=>`<div><small>${n}</small><b>${v}</b><span>${u}</span></div>`).join("");
+  }
   if(!m)return;
-  const win=o.complete?.win,done=!!o.complete,last=o.day===s.rounds*2,cur=E.apply(o,z),end=E.after(z.end,!!win);
+  const win=o.complete?.win,done=!!o.complete,last=o.day===s.rounds*2,cur=direct?s:E.apply(o,z),end=E.after(direct?o.p:z.end,!!win);
   const total=(a,b)=>a===null?"累计 "+signed(b):number(a);
   $("finish").innerHTML=`<div class="row topwrap"><div><div class="eyebrow">关卡第 ${o.day*1.5} 天　·　第 ${o.day/2} / ${s.rounds} 轮</div><h2>${done?"本关养成结束":"比赛日 · 白天"}</h2></div><span class="statuschip">${done?(win?"达标获胜 · 已减压":"已结算 · 无减压"):"今日无训练、直播或晚间活动"}</span></div>
+   ${direct?'<div class="tip matchJump">直接接入比赛日。未补算此前的直播、训练和晚间活动，当前压力及属性按已录数据结算。</div>':""}
    <div class="matchTotals">团队粉丝　<b>${total(cur.fans,cur.fanAdd)}</b>　　 积分　<b>${total(cur.pts,cur.ptAdd)}</b></div>
    <div class="matchChecks">${targets(o,z)}</div>
    ${gridRow(o,z)}
    <div class="attrTable finalTable"><div class="attrRow label"><span>队员</span><span>意志</span><span>逻辑</span><span>感知</span><span>压力</span></div>
    ${cur.people.map((v,i)=>`<div class="attrRow"><span>${dname(i)}</span>${v.v.map((x,j)=>`<span>${total(x,v.earned[j])}</span>`).join("")}<b>${end[i]}</b></div>`).join("")}</div>
    <p class="helper">数值为当前估算，未知基数时只显示已记录的增量。${done?"本关已到最后一轮，不会继续生成下一天。":"请以游戏内的达标情况和比赛结果为准，三项齐全且获胜才全员减 10。"}</p>
-   <div class="row topwrap"><div class="row topwrap">${done?"":btn("reviseGoal","核对比赛条件")}${btn("reviseDelta","修正第 "+o.day+" 养成日增减")}</div><div class="row actions" id="resultActions"></div></div>`;
+   <div class="row topwrap"><div class="row topwrap">${done?"":btn("reviseGoal","核对比赛条件")}${direct?(done?"":btn("matchImport","导入队员总览")+btn("matchPressure","修改压力")):btn("reviseDelta","修正第 "+o.day+" 养成日增减")}</div><div class="row actions" id="resultActions"></div></div>`;
   const add=(id,t,fn,primary)=>{const b=document.createElement("button");b.type="button";b.className="btn "+(primary?"primary":"soft");b.id=id;b.textContent=t;b.onclick=fn;$("resultActions").append(b)};
-  $("reviseDelta").onclick=()=>editDaily(o,z);
+  if(!direct)$("reviseDelta").onclick=()=>editDaily(o,z);
+  if(direct&&!done){
+    $("matchImport").onclick=()=>scanner.start("player");
+    $("matchPressure").onclick=()=>{
+      draft=E.copy(o);kind="matchPressure";
+      $("edTitle").textContent="比赛日压力";$("edError").textContent="";$("edSave").textContent="保存压力";
+      $("edBody").innerHTML=cols(E.I.map(i=>field("matchP"+i,people()[i],o.p[i],100)).join(""),2);
+      for(const i of E.I)$("matchP"+i).required=true;
+      op=()=>{draft.p=vals("matchP",4);return true};
+      $("editor").showModal();
+    };
+  }
   if(done)add("again","开始新关卡",reset,true);
   else{
     $("reviseGoal").onclick=()=>open("goal");

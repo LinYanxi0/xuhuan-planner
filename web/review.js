@@ -31,7 +31,7 @@ function screenshotInput({E,$,readState,commit,open,note,fromEditor}){
       else if(chosen.some(x=>[x.p,...x.v].some(q=>!Number.isInteger(q)||q<0||q>999999)||x.p>100))warning="请补全属性与压力，压力范围 0～100。";
       else if(chosen.some(x=>x.skill.some(v=>v!==null&&(!Number.isInteger(v)||v<0||v>9999))))warning="直播专长请填 0～9999 的整数，未知项可以留空。";
       button.disabled=!!active||!n||!!warning;
-      button.textContent=n?`导入 ${n} 人`+(source.forming&&E.team(source).some((v,i)=>!v&&!slots.has(i))?"":"并重排"):"确认导入";
+      button.textContent=n?`导入 ${n} 人`+(source.forming&&E.team(source).some((v,i)=>!v&&!slots.has(i))?"":+$("scanDay").value%3?"并重排":"并进入比赛日"):"确认导入";
       if(items.some(row=>row.board)){
         $("scanHint").textContent=source.sim.boardSeen?"整队图不含压力，已按姓名保留原晨压，新队员默认 0。属性和直播专长取自本次截图，请核对后导入。":"首次导入整队图，晨压默认 0，可手动填写。后续导入按姓名保留晨压。请核对三项属性和四项直播专长。";
       }
@@ -46,18 +46,21 @@ function screenshotInput({E,$,readState,commit,open,note,fromEditor}){
   function start(requested="stream"){
     if(modal.open)return true;
     const o=readState();
-    if(o.phase||o.match){note("请在养成日白天开始时导入截图");return false}
+    if(o.phase||o.match||o.complete){note("请在白天行动前导入截图");return false}
     editing=$("editor").open;
     if([...document.querySelectorAll("dialog[open]")].some(d=>d.id!=="editor"))return false;
     source=editing?fromEditor():o;
     if(!source)return false;
     const n=source.sim.shows.length;
     ++epoch;active=0;items=[];messages=[];list.replaceChildren();
+    $("scanDay").replaceChildren(...E.dates(source.sim.rounds).map(d=>new Option(d.label,d.calendar)));
+    $("scanDay").value=E.currentDate(source);
+    $("scanDay").onchange=status;
     $("keepText").textContent="保留原有 "+n+" 场候选";$("keepRow").hidden=!n;$("keepCards").checked=!!n;
     $("scanLimit").value=source.sim.limit;
     $("preservePins").checked=false;
     $("keepPinLabel").hidden=!(source.pins||[]).some(i=>i>=0);
-    switchMode(source.forming?"player":editing?"stream":requested);
+    switchMode(source.forming||source.directMatch?"player":editing?"stream":requested);
     status();modal.showModal();modal.scrollTop=0;return true;
   }
   function draw(sourceCanvas,r){
@@ -195,8 +198,9 @@ function screenshotInput({E,$,readState,commit,open,note,fromEditor}){
     }
     if(selected.some(row=>row.board))s.boardSeen=true;
     E.finishRoster(fresh);
-    if(!E.valid(fresh)){messages.push("姓名或数值不正确，请核对。");status();return}
-    modal.close();commit(fresh);note("已更新 "+rows.length+" 名队员的属性、晨压和直播专长");
+    const dated=E.setDate(fresh,+$("scanDay").value);
+    if(!E.valid(dated)){messages.push("姓名或数值不正确，请核对。");status();return}
+    modal.close();commit(dated);note("已导入 "+rows.length+" 人 · 关卡第 "+E.currentDate(dated)+" 天");
   }
   async function add(fileList){
     const files=[...fileList].filter(v=>v&&v.type.startsWith("image/"));

@@ -19,7 +19,7 @@ WEB = (
     "daily.js data-ui.js transfer.js site.js _headers"
 ).split()
 SOURCES = [
-    "LICENSE", "README.md", "CHANGELOG.md", "NOTICE.md", "CONTRIBUTING.md",
+    "LICENSE", "README.md", "使用说明.txt", "CHANGELOG.md", "NOTICE.md", "CONTRIBUTING.md",
     "SECURITY.md", "PRIVACY.md", "docs/DEPLOY.md", "docs/version.json", ".gitignore", ".gitattributes",
     ".github/ISSUE_TEMPLATE/bug.yml", ".github/ISSUE_TEMPLATE/data.yml",
     ".github/PULL_REQUEST_TEMPLATE.md", "tests/app.test.cjs",

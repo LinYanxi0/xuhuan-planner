@@ -5,6 +5,51 @@ const E=require("../web/growth.js");
 const Share=require("../web/transfer.js");
 const Programs=require("../web/catalog.js");
 
+test("关卡日历覆盖 1 至 5 轮，比赛日与养成日一一对应",()=>{
+  for(let rounds=1;rounds<=5;rounds++){
+    const o=E.initial();o.sim.rounds=rounds;
+    const dates=E.dates(rounds);
+    assert.equal(dates.length,3*rounds);
+    for(let cal=1;cal<=3*rounds;cal++){
+      const d=E.setDate(o,cal,true);
+      assert(E.valid(d));assert.equal(E.currentDate(d),cal);
+      assert.equal(d.day,cal-Math.floor(cal/3));
+      assert.equal(!!d.directMatch,cal%3===0);
+      assert.deepEqual(d.sim.goal,E.goalForRound(Math.ceil(cal/3)));
+    }
+    for(const n of [0,-1,1.5,3*rounds+1])assert.equal(E.setDate(o,n),o);
+  }
+});
+test("仅修改天数保留队员、压力、直播、手动安排、每日调整和原条件",()=>{
+  const o=E.initial();o.p=[42,61,20,7];o.pins[1]=1;o.sim.shows=[E.card(2)];
+  o.sim.fans=9100;o.sim.goal=E.roundTwo();o.sim.goal.fans=23456;
+  o.daily=E.blankDay();o.daily[0][0]=18;o.sim.people[0].v=[81,97,113];
+  const original=E.copy(o),onSeven=E.setDate(o,7),onNine=E.setDate(onSeven,9);
+  assert.deepEqual(onSeven,{...original,day:5});
+  assert.deepEqual(onNine,{...original,day:6,directMatch:true});
+  assert.deepEqual(E.setDate(onNine,1),original);assert.deepEqual(o,original);
+  assert.deepEqual(E.setDate(o,7,true).sim.goal,E.roundThree());
+  const night=E.lock(E.initial(),E.plan(E.initial()));
+  assert.equal(E.setDate(night,3),night);
+  assert.deepEqual(E.setDate(night,7),{...night,day:5});
+});
+test("直接进入比赛日可转移进度，结算不重复计入训练、直播和夜间减压",()=>{
+  const o=E.initial();o.p=[63,5,0,51];o.sim.fans=9000;o.sim.shows=[E.card(1)];
+  const match=E.setDate(o,9),saved=Share.decode(Share.encode(match,E,true),E);
+  assert(E.valid(saved));assert.equal(E.currentDate(saved),9);
+  assert.equal(E.plan(saved),null);
+  for(const win of [false,true]){
+    const next=E.advance(saved,null,win);
+    assert(E.valid(next));assert.equal(E.currentDate(next),10);
+    assert.deepEqual(next.p,win?[53,0,0,41]:o.p);
+    assert.equal(next.sim.fans,9000);assert.deepEqual(next.sim.people,saved.sim.people);
+    assert.equal(next.sim.shows.length,0);
+  }
+  const last=E.advance(E.setDate(o,15),null,true);
+  assert(E.valid(last));assert.deepEqual(last.complete,{win:true});
+  assert.equal(E.advance(last,null,true),last);assert.equal(E.setDate(last,1),last);
+});
+
 test("清空队员可保留关卡，空位通过分享恢复，四人到齐后重新排班",()=>{
   const o=E.initial();o.day=5;o.p=[62,18,31,40];o.sim.fans=32000;o.sim.shows=[{...E.card(1),host:2}];
   const s=E.clearRoster(o,false);

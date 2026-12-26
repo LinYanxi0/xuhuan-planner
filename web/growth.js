@@ -44,6 +44,24 @@ const Growth=(base=>{
  function initial(){
   const o=base.initial();o.cores=[0,1];o.team=examples.slice();o.sim=blank(o.team);o.date=false;o.pick=-1;o.before=true;return o;
  }
+ // A date correction changes only the time pointer. It never runs an action,
+ // advances a match, or substitutes a different round's goals.
+ function dates(rounds){
+   return Array.from({length:rounds*3},(_,i)=>{
+     const r=Math.floor(i/3)+1,slot=i%3+1,match=slot===3,day=(r-1)*2+Math.min(slot,2);
+     return {r,day,slot,match,calendar:i+1,label:"第 "+(i+1)+" 天 · 第 "+r+" 轮 · "+(match?"比赛日":"养成日 "+day)};
+   });
+ }
+ const currentDate=o=>base.calendar(o.day).day+Number(!!(o.match||o.directMatch));
+ function setDate(o,value,initializing=false){
+   const d=dates(o.sim.rounds)[value-1];
+   if(!d||!Number.isInteger(value)||o.complete||(o.phase&&d.match!==!!o.match))return o;
+   const result={...o,day:d.day};
+   if(!o.phase&&d.match)result.directMatch=true;
+   else delete result.directMatch;
+   if(initializing)result.sim={...o.sim,goal:goalForRound(d.r)};
+   return result;
+ }
  function finishRoster(o){
    delete o.forming;
    for(const i of I)if(!o.team[i]){
@@ -62,6 +80,7 @@ const Growth=(base=>{
    s.boardSeen=!!prior.boardSeen;
    if(!fromStart){
      for(const k of ["day","k","s","w","g","nextK"])fresh[k]=o[k];
+     if(o.directMatch)fresh.directMatch=true;
      for(const k of ["fans","pts","chips","fanAdd","ptAdd","purchases","owned","slots","capacity","selected"])s[k]=prior[k];
      s.goal={...prior.goal,met:null};
      for(const k of ["shows","last"])s[k]=prior[k].map(q=>({...copy(q),host:-1}));
@@ -109,7 +128,8 @@ const Growth=(base=>{
   if(o.daily!==undefined&&!vec(o.daily,4,r=>vec(r,3,x=>Number.isSafeInteger(x)&&Math.abs(x)<=1e9)))return false;
   if(o.rerank!==undefined&&typeof o.rerank!=="boolean")return false;
   if(o.before!==undefined&&typeof o.before!=="boolean")return false;
-  if(o.complete&&(!o.phase||!o.sim||o.day!==2*o.sim.rounds||typeof o.complete.win!=="boolean"))return false;
+  if(o.directMatch!==undefined&&(o.directMatch!==true||o.phase||o.match||o.day%2||!o.sim))return false;
+  if(o.complete&&((!o.phase&&!o.directMatch)||!o.sim||o.day!==2*o.sim.rounds||typeof o.complete.win!=="boolean"))return false;
   if(o.match&&(!o.phase||o.day%2||o.eve?.mode===1&&o.eve.lucky<0))return false;
   if(o.pick!==undefined&&!range(o.pick,-1,3)||o.dated!==undefined&&!range(o.dated,-1,3)||o.date!==undefined&&typeof o.date!=="boolean")return false;
   if(o.sim&&o.day>o.sim.rounds*2)return false;
@@ -290,7 +310,7 @@ const Growth=(base=>{
   return best;
  }
  function plan(o){
-  if(o.forming)return null;
+  if(o.forming||o.directMatch)return null;
   if(!o.sim)return base.plan(o);
   if(o.phase){
     const arr=base.plan(applied(o));
@@ -334,10 +354,22 @@ const Growth=(base=>{
   return a;
  }
  function advance(o,z,win=false){
+  if(o.directMatch){
+    if(o.complete||o.forming)return o;
+    if(o.day>=o.sim.rounds*2)return {...o,complete:{win}};
+    // A competition entered from the calendar starts at the actual match-day
+    // totals. Only the reported match result may change them.
+    const a=base.forecast(o,{end:o.p,ban:(o.ban||[0,0,0,0]).map(v=>Math.max(0,v-1))},win);
+    const s=copy(o.sim);
+    if(s.shows.length)s.last=s.shows;
+    s.shows=[];s.selected=-1;s.goal=goalForRound(o.day/2+1);
+    a.sim=s;a.before=o.before!==false;
+    return a;
+  }
   if(z.pending)throw Error("先选出夜聊大会实际额外减压的队员");
   if(o.sim&&o.day>=o.sim.rounds*2)return {...o,complete:{win}};
   return next(o,z,win);
  }
- return {...base,initial,clearRoster,finishRoster,upgrade,examples,samples,skills,dims,kinds,rates,card,goal,exampleGoal,roundTwo,roundThree,goalForRound,tiers,estimate,thresholds,gradeHint,slots,observed,person,blank,copy,valid,totalSkills,options,rules,forecastAction,showOf,calc,progress,plan,lock,apply,forecast:next,advance,adjusted,withoutDay,blankDay,changeUnits};
+ return {...base,initial,dates,currentDate,setDate,clearRoster,finishRoster,upgrade,examples,samples,skills,dims,kinds,rates,card,goal,exampleGoal,roundTwo,roundThree,goalForRound,tiers,estimate,thresholds,gradeHint,slots,observed,person,blank,copy,valid,totalSkills,options,rules,forecastAction,showOf,calc,progress,plan,lock,apply,forecast:next,advance,adjusted,withoutDay,blankDay,changeUnits};
 })(typeof module!=="undefined"?require("./engine.js"):Engine);
 if(typeof module!=="undefined")module.exports=Growth;

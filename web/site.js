@@ -23,7 +23,7 @@ $("top").innerHTML=`<div class="topinner"><a class="brand" href="index.html"><im
 <nav aria-label="主导航">${nav("guide","养成速查","book")}${nav("plan","实时排班","calendar")}</nav>
 ${page==="plan"?'<button type="button" id="share" class="btn soft end">'+icon("copy")+'进度与隐私</button>':'<a class="end ghost btn" href="plan.html" id="resume"></a>'}</div>`;
 document.querySelectorAll("[data-icon]").forEach(q=>q.insertAdjacentHTML("afterbegin",icon(q.dataset.icon)));
-document.querySelector("footer").innerHTML=page==="plan"?'<span id="disk">v1.3.0 · 进度保存在当前浏览器。用「进度与隐私」转移或清除。</span><a href="index.html">查看速查</a>':'<span>虚环 · 非官方养成工具　v1.3.0</span><a href="plan.html">进入实时排班</a>';
+document.querySelector("footer").innerHTML=page==="plan"?'<span id="disk">v1.4.0 · 进度保存在当前浏览器。用「进度与隐私」转移或清除。</span><a href="index.html">查看速查</a>':'<span>虚环 · 非官方养成工具　v1.4.0</span><a href="plan.html">进入实时排班</a>';
 const key="xh.plan.v2",prefs="xh.guide.v1",names=["无","小播","中播","大播"],C=[[1,"单核"],[2,"双核"]],T=[[50,"−50"],[60,"−60"]],K=[[1,"小播"],[2,"中播"],[3,"大播"]];
 const esc=v=>String(v).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
 let teamNames=E.examples.slice();
@@ -43,7 +43,7 @@ if(E.valid(storage?.state)&&!storage.state.forming)teamNames=E.team(storage.stat
 if(page==="guide"){
   reference(esc);const r=read(prefs);
   let n=E.valid(storage?.state)?storage.state.n:r?.n===1?1:2,t=E.valid(storage?.state)?storage.state.talk:(Number.isInteger(r?.amount)&&r.amount>=0&&r.amount<=100?r.amount:56);
-  const resume=()=>{const stored=read(key);$("resume").textContent=E.valid(stored?.state)?stored.state.forming?"继续组队":`继续第 ${stored.state.day} 养成日`:"打开排班"};
+  const resume=()=>{const o=read(key)?.state;$("resume").textContent=!E.valid(o)?"打开排班":o.forming?"继续组队":o.complete?"查看本关结果":o.match||o.directMatch?"继续第 "+(o.day/2)+" 轮比赛":`继续第 ${o.day} 养成日`};
   resume();window.addEventListener("pageshow",resume);
   function art(){
     const paths=Array.from({length:50},(_,i)=>`<ellipse rx="${172+i*.86}" ry="${52+i*.96}" transform="rotate(${-25+i*.26})" opacity="${.1+.10*Math.sin(i/15)}" stroke="url(#sweep)" stroke-width="1.3"/>`).join("");
@@ -88,7 +88,7 @@ function loadProgress(raw){
   const value=Transfer.decode(raw,E);
   if(JSON.stringify(state)!==JSON.stringify(value))push();
   state=value;
-  note("进度已载入 · 第 "+value.day+" 养成日");
+  note("进度已载入 · 关卡第 "+E.currentDate(value)+" 天");
 }
 function restoreLink(){
   if(!location.hash.startsWith("#p="))return;
@@ -108,6 +108,45 @@ function modal(title,msg,ok,callback,url){
   $("confirm").textContent=ok;$("confirm").onclick=()=>{$("modal").close();callback()};
   $("modal").showModal();if(url)$("address").select();
 }
+function chooseStart(el){
+  el.replaceChildren(...E.dates(state.sim.rounds).map(d=>new Option(d.label,String(d.calendar))));
+  el.value="1";
+}
+let dateChoice=1,typingDay=false;
+function pickDate(value){
+  dateChoice=value;
+  const d=E.dates(state.sim.rounds)[value-1];
+  for(const button of $("dateChoices").querySelectorAll("button"))button.setAttribute("aria-pressed",String(+button.value===value));
+  $("dateSelection").textContent=d.label+" · "+(state.phase&&!d.match?"夜晚":"白天");
+  $("applyDay").disabled=value===E.currentDate(state);
+}
+function showCalendar(){
+  if(state.complete)return;
+  const now=E.currentDate(state),grid=$("dateChoices");grid.replaceChildren();
+  $("dateHelp").textContent=state.phase?(state.match?"比赛已开始，可切换到其他轮的比赛日，结算结果仍由你确认。":"白天已锁定。可以切换养成日，保留夜晚的实际压力和活动。"):"按关卡天数选择当前进度。每轮有两个养成日和一个比赛日。";
+  for(const d of E.dates(state.sim.rounds)){
+    if(d.slot===1){
+      const head=document.createElement("span");head.textContent="第 "+d.r+" 轮";grid.append(head);
+    }
+    const button=document.createElement("button");
+    button.type="button";button.value=d.calendar;button.className=d.match?"pickMatch":"pickGrow";
+    button.disabled=!!state.phase&&(d.match!==!!state.match);
+    button.setAttribute("aria-label",d.label);
+    if(d.calendar===now)button.setAttribute("aria-current","date");
+    const label=document.createElement("b"),hint=document.createElement("small");
+    label.textContent="第 "+d.calendar+" 天";hint.textContent=d.match?"比赛日":"养成日 "+d.day;
+    button.append(label,hint);button.onclick=()=>pickDate(d.calendar);grid.append(button);
+  }
+  pickDate(now);$("calendarDialog").showModal();
+}
+$("setDay").onclick=$("midStart").onclick=showCalendar;
+$("closeDates").onclick=$("cancelDates").onclick=()=>$("calendarDialog").close();
+$("applyDay").onclick=()=>{
+  const next=E.setDate(state,dateChoice);
+  if(!E.valid(next)||next===state)return;
+  push();state=next;$("calendarDialog").close();refresh();bring();
+  note("已切换到关卡第 "+dateChoice+" 天，其他数据已保留");
+};
 function change(k,v){
   if(state[k]===v)return;
   if(state.phase&&k!=="talk")return;
@@ -155,10 +194,16 @@ function receive(q){
   }
   else if(q.id.startsWith("actual")){state.eve.actual[Number(q.id.slice(-1))]=v;state.eve.target=-1;refresh(true)}
   else if(q.id.startsWith("p")){state.lock=null;state.p[Number(q.id[1])]=v;refresh(true)}
-  else {if(q.id==="day"&&v!==state.day){
-    if(Math.ceil(v/2)!==Math.ceil(state.day/2))state.sim.goal=E.goalForRound(Math.ceil(v/2));
-    delete state.daily;delete state.rerank;
-    state.pins=E.automatic();state.date=false;state.pick=-1;state.sim.last=state.sim.shows.length?state.sim.shows:state.sim.last;state.sim.shows=[];state.sim.selected=-1}state.lock=null;state[q.id]=v;refresh(true)}
+  else if(q.id==="day"){
+    if(v!==state.day){
+      const typing=document.activeElement===q;
+      if(!typing||!typingDay)push();
+      typingDay=typing;
+      state=E.setDate(state,E.calendar(v).day);
+    }
+    refresh(true);
+  }
+  else {state.lock=null;state[q.id]=v;refresh(true)}
 }
 function button(title,type,fn){
   const b=document.createElement("button");b.className="btn "+type;b.textContent=title;b.onclick=fn;$("buttons").append(b);
@@ -171,8 +216,8 @@ function bring(){
   if(innerWidth<921)document.querySelector(state.phase&&!state.match?".result":".plantop").scrollIntoView({block:"start"});
 }
 function go(won){
-  if(inputError()||!days||days[0].pending)return;
-  push();state=E.advance(state,days[0],won);refresh();bring();
+  if(state.complete||state.forming||(!state.directMatch&&(inputError()||!days||days[0].pending)))return;
+  push();state=E.advance(state,days?.[0],won);refresh();bring();
   note(state.complete?"本关养成已结束":"已进入第 "+state.day+" 养成日"+(state.day%2===1?(won?" · 全员减 10":" · 未减压"):""));
 }
 const chip=(s,k)=>`<span class="chip ${k}">${s}</span>`;
@@ -346,13 +391,15 @@ function openTeam(focusSlot){
   if(Number.isInteger(focusSlot))$("candidate"+focusSlot).focus();
 }
 function describeClear(){
+  $("clearStart").hidden=!$("clearRun").checked;
   $("clearSummary").textContent=$("clearRun").checked?
     "同时清空本关粉丝、积分、芯盒、心得卡、比赛目标和直播候选。保留关卡长度、人数上限与减压参数。":
     "保留本关进度、比赛目标和直播候选。与原队员关联的感知总值、达标人数和主持人会重置。";
 }
 function requestClear(){
   $("clearRun").checked=false;
-  $("keepProgress").textContent=state.phase?
+  chooseStart($("clearDay"));
+  $("keepProgress").textContent=state.directMatch?"默认保留第 "+state.day/2+" 轮比赛日进度。":state.phase?
     "当前已确认的安排及结算将取消，返回第 "+state.day+" 养成日白天。":"默认保留第 "+state.day+" 养成日的进度。";
   describeClear();$("clearTeamDialog").showModal();
 }
@@ -360,7 +407,8 @@ $("clearRoster").onclick=$("clearInTeam").onclick=requestClear;
 $("clearRun").onchange=describeClear;
 $("cancelClear").onclick=()=>$("clearTeamDialog").close();
 $("confirmClear").onclick=()=>{
-  const fresh=E.clearRoster(state,$("clearRun").checked);
+  let fresh=E.clearRoster(state,$("clearRun").checked);
+  if($("clearRun").checked)fresh=E.setDate(fresh,+$("clearDay").value,true);
   if(!E.valid(fresh)){note("暂时无法清空，已保留原队伍");return}
   push();state=fresh;
   $("clearTeamDialog").close();
@@ -384,7 +432,7 @@ function showVacancies(){
   for(const cell of $("squad").querySelectorAll(".member b,.role,.do,.nightval,.press"))cell.replaceChildren();
   const n=teamNames.filter(Boolean).length,c=E.calendar(state.day);
   $("emptyProgress").textContent="已设置 "+n+" / 4 人";
-  $("emptyWhen").textContent="第 "+c.r+" 轮 · 第 "+state.day+" 养成日　还需添加 "+(4-n)+" 名队员";
+  $("emptyWhen").textContent=E.dates(state.sim.rounds)[E.currentDate(state)-1].label+"　还需添加 "+(4-n)+" 名队员";
   const places=$("emptyPlaces");places.replaceChildren();
   for(const i of E.I){
     const b=document.createElement("button"),who=document.createElement("b"),slot=document.createElement("small"),meta=document.createElement("span");
@@ -447,7 +495,7 @@ function render(){
   E.I.forEach(i=>{if(o.notes?.[i]){const v=document.createElement("p");v.textContent=num(i)+" · "+o.notes[i];$("traits").append(v)}});
   $("traits").hidden=!$("traits").childElementCount;
   metrics.render(o,days?.[0]);
-  if(o.match){enable(true);return}
+  if(o.match||o.directMatch){enable(true);return}
   const limits=E.rules(o),count=E.num[limits.fixed];
   $("editbar").hidden=night;
   $("pinSummary").textContent=count?`已指定 ${who(limits.fixed)}${count<4?"　·　其余 "+(4-count)+" 人自动":"　·　全员手动"}`:"全员自动推荐";
@@ -503,6 +551,7 @@ function render(){
 }
 function refresh(skip=false){
   E.upgrade(state);$("day").max=state.sim.rounds*2;teamNames=E.team(state);
+  $("setDay").hidden=!!state.complete;
   $("emptyTeam").hidden=!state.forming;
   if(state.phase&&!state.eve)state.eve=E.evening(state);
   E.I.forEach(i=>{$("actual"+i).disabled=!state.phase;$("p"+i).disabled=!!state.phase});
@@ -533,7 +582,7 @@ document.querySelectorAll('.workspace input[type="number"]').forEach(q=>{
   q.oninput=()=>receive(q);
   q.onfocus=()=>q.select();
   q.onkeydown=e=>{if(e.key==="Enter")q.blur()};
-  q.onblur=()=>{if(!q.validity.valid)refresh()};
+  q.onblur=()=>{if(q.id==="day")typingDay=false;if(!q.validity.valid)refresh()};
 });
 document.querySelectorAll("[data-inc]").forEach(b=>b.onclick=()=>{
   const q=b.parentElement.querySelector("input"),inc=+b.dataset.inc;
@@ -541,10 +590,14 @@ document.querySelectorAll("[data-inc]").forEach(b=>b.onclick=()=>{
   receive(q);
 });
 $("undo").onclick=()=>{if(past.length){state=past.pop();refresh();note("已回到上一步")}};
-$("reset").onclick=()=>modal("重新开局","保留队员、专长、训练增量、人数上限和关卡长度，清空属性进度、压力、禁训及本轮数据。","重新开局",()=>{
+$("reset").onclick=()=>{
+ chooseStart($("startDay"));$("restartAt").hidden=false;
+ modal("重新开局","可从指定天数开始。保留队员、专长、训练增量、人数上限和关卡长度，清空属性进度、压力、禁训及本轮数据。只想改日期请用「设置天数」。","重新开局",()=>{
  push();const old=state.sim;state={...E.initial(),n:state.n,cores:state.cores.slice(),talk:state.talk,nextTalk:state.talk,team:teamNames.slice(),notes:state.notes?.slice()||["","","",""]};
- Object.assign(state.sim,{limit:old.limit,rounds:old.rounds,compact:old.compact,boardSeen:!!old.boardSeen,people:old.people.map(p=>({...E.copy(p),v:[null,null,null],earned:[0,0,0]}))});E.finishRoster(state);refresh()
-});
+ Object.assign(state.sim,{limit:old.limit,rounds:old.rounds,compact:old.compact,boardSeen:!!old.boardSeen,people:old.people.map(p=>({...E.copy(p),v:[null,null,null],earned:[0,0,0]}))});E.finishRoster(state);state=E.setDate(state,+$("startDay").value,true);refresh()
+ });
+};
+$("modal").addEventListener("close",()=>{$("restartAt").hidden=true});
 const metrics=makeDataUI({E,$,esc,readState:()=>state,commit:o=>{push();state=o;refresh()},go,reset:()=>$("reset").click(),note});
 const offline=location.protocol==="file:";
 function exchangeMessage(text){$("exInfo").textContent=text}

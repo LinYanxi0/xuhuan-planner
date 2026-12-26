@@ -800,3 +800,40 @@ article.omit .scanCard{opacity:.5}
 .squadCard .statInputs label:last-child{color:var(--amber)}
 .squadCard .statInputs label:last-child input{border-color:#876d44}
 @media(min-width:741px){.squadCard .playerCard{grid-template-columns:clamp(208px,27vw,290px) minmax(0,1fr);gap:20px}}
+.plantop{flex-wrap:wrap}
+.plannerTitle{display:flex;align-items:center;gap:15px;margin-top:6px}
+.plannerTitle h1{margin-top:0}
+#setDay{display:flex;gap:6px;align-items:center;min-height:37px}
+.calendarLink{display:block;width:100%;margin:10px 0 0;text-align:left;color:var(--green);font-size:.91rem;line-height:1.6}
+.calendarLink:hover{text-decoration:underline}
+#calendarDialog{width:min(564px,96vw);max-height:94dvh;padding:22px 24px}
+#calendarDialog .dateHead{margin:0;justify-content:space-between}
+#closeDates{width:34px;height:34px;background:var(--soft);border-radius:7px;font-size:1.36rem;color:var(--muted)}
+#calendarDialog p{font-size:.93rem;margin:13px 0}
+#calendarDialog .helper{font-size:.87rem;color:var(--muted)}
+.dateGrid{display:grid;grid-template-columns:4.4em repeat(3,minmax(0,1fr));gap:8px 9px;align-items:center}
+.dateGrid>span{color:var(--muted);font-size:.89rem}
+.dateGrid button{align-self:stretch;display:grid;justify-items:center;gap:1px;border:1px solid #384258;background:#1a2232;padding:9px 3px;border-radius:10px}
+.dateGrid b{font-weight:600;font-size:.98rem}
+.dateGrid small{font-size:.83rem;color:var(--muted)}
+.dateGrid .pickMatch{background:#27273e;border-color:#40405d}
+.dateGrid .pickMatch small{color:var(--lilac)}
+.dateGrid button[aria-current]{border-color:#749697}
+.dateGrid button[aria-pressed=true],.dateGrid button:not(:disabled):hover{border-color:var(--green);background:#183633}
+.dateGrid button[aria-pressed=true] b,.dateGrid button[aria-pressed=true] small{color:var(--green)}
+.dateGrid button[aria-pressed=true] b::before{content:"✓ ";font-size:.87rem}
+#dateSelection{margin-top:17px;padding:11px 13px;border-radius:9px;font-size:.93rem;background:#1c2938;color:var(--green)}
+.dateLabel{display:block;margin:15px 0;color:#c7d2e7;font-size:.94rem}
+.scanDate{display:flex;align-items:center;gap:14px;margin:12px 0;font-size:.9rem;color:#dfe9f8}
+.scanDate select{width:min(68%,320px);margin:0;min-width:0}
+.matchJump{margin-top:16px}
+@media(max-width:650px){
+ #calendarDialog{padding:14px}
+ .dateGrid{grid-template-columns:3.1em repeat(3,minmax(0,1fr));gap:6px}
+ .dateGrid>span,.dateGrid small{font-size:.78rem}
+ .dateGrid b{font-size:.89rem}
+ #calendarDialog .helper{font-size:.83rem}
+ .scanDate{display:block}
+ .scanDate select{width:100%;margin-top:5px}
+ .plannerTitle{margin-top:0}
+}
