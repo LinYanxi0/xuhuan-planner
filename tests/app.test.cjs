@@ -5,6 +5,21 @@ const E=require("../web/growth.js");
 const Share=require("../web/transfer.js");
 const Programs=require("../web/catalog.js");
 
+test("清空队员可保留关卡，空位通过分享恢复，四人到齐后重新排班",()=>{
+  const o=E.initial();o.day=5;o.p=[62,18,31,40];o.sim.fans=32000;o.sim.shows=[{...E.card(1),host:2}];
+  const s=E.clearRoster(o,false);
+  assert(E.valid(s));assert.equal(s.day,5);assert(s.forming);assert.equal(E.plan(s),null);
+  assert.equal(s.sim.fans,32000);assert.equal(s.sim.shows[0].host,-1);
+  assert.deepEqual(s.p,[0,0,0,0]);assert.deepEqual(o.p,[62,18,31,40]);
+  const fresh=E.clearRoster(o,true);
+  assert.equal(fresh.day,1);assert.equal(fresh.sim.fans,null);assert(!fresh.sim.shows.length);
+  fresh.team[1]="星瞳";fresh.sim.people[1]=E.person("星瞳");E.finishRoster(fresh);
+  const restored=Share.decode(Share.encode(fresh,E),E);
+  assert.deepEqual(restored.team,["","星瞳","",""]);assert.equal(E.plan(restored),null);
+  for(const i of [0,2,3]){restored.team[i]=E.examples[i];restored.sim.people[i]=E.person(restored.team[i])}
+  E.finishRoster(restored);assert(E.valid(restored));assert(E.plan(restored));
+});
+
 test("四个单核位置及双核切换均会影响实际收益",()=>{
   for(const i of E.I){
     const o=E.initial();o.n=1;E.setLeader(o,0,i);

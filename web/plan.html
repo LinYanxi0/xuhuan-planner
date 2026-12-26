@@ -14,8 +14,18 @@
 <header id="top"></header>
 <main class="planner">
   <div class="row plantop"><div><div class="eyebrow">队伍培养手册 <i></i> PLANNER</div><h1>实时排班</h1></div>
-    <div class="row actions"><button id="teamEdit" class="btn soft" data-icon="group">队员设置</button><button id="profileEdit" class="btn soft" data-icon="gym">专长与训练</button><button id="undo" class="btn soft" data-icon="undo">撤回上一步</button><button class="btn soft" id="reset" data-icon="reset">重新开局</button></div>
+    <div class="row actions"><button id="teamEdit" class="btn soft" data-icon="group">队员设置</button><button id="profileEdit" class="btn soft" data-icon="gym">专长与训练</button><button id="undo" class="btn soft" data-icon="undo">撤回上一步</button><button class="btn soft" id="reset" data-icon="reset">重新开局</button><button class="btn soft clearRosterBtn" id="clearRoster" type="button">清空队员设置</button></div>
   </div>
+  <section class="panel" id="emptyTeam" hidden>
+    <div class="row topwrap"><h2 data-icon="group">组建队伍</h2><span id="emptyProgress" class="statuschip"></span></div>
+    <p class="prompt" id="emptyWhen"></p>
+    <div id="emptyPlaces"></div>
+    <div class="row topwrap emptyActions">
+      <button class="btn primary" id="emptyImport" data-icon="group" type="button">导入队员总览</button>
+      <button class="btn soft" id="emptyEdit" type="button">手动选择队员</button>
+    </div>
+    <p class="helper">按 Ctrl + V 粘贴一张整队总览，或逐人导入详情图。四人到齐后自动排班。</p>
+  </section>
   <section class="panel" id="finish" hidden></section>
   <div class="workspace">
     <aside>
@@ -65,7 +75,7 @@
       <div id="importHub">
       <button type="button" id="playersOpen" class="scanOpen">
         <span class="scanIcon" data-icon="group"></span>
-        <span><b>导入队员总览</b><small>白天开始时，连贴四人截图</small></span>
+        <span><b>导入队员总览</b><small>一张四人整队图，或个人详情图</small></span>
       </button>
       <button type="button" id="scanOpen" class="scanOpen">
         <span class="scanIcon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V4h4m10 0h4v4M3 16v4h4m10 0h4v-4M2 12h20"/><path d="m7 17 4-4 4 4 2-2"/></svg></span>
@@ -124,6 +134,7 @@
         <p>晨压加上白天行动必须小于 100。优先开你选的最高档，人数压力不允许时尝试降档。若当天并没开放该档，请按实际选项调整。</p>
         <p>快捷模式按直播规模和训练份数估算。填写具体直播后，按唱歌、跳舞、游戏、杂谈逐项相加，只有满足全部要求的组合才参选。主持人也获得参与者加成。每位队员的训练增量可独立调整。</p>
         <p>优先保证直播可行并补足已知门槛，再比较核心意志、下一轮余力和收益。按当前轮剩余的养成日预排，最后一轮不为下轮留压力。次日未知直播增量不计入预估。</p>
+        <p>白天开始时可导入四人整队图，识别名称、意志、逻辑、感知和四项直播专长。整队图没有压力，首次导入默认 0，之后按姓名保留晨压。个人详情图仍读取图中的压力。</p>
         <p>各项训练的初始增量来自截图，仅用于估算。等级参考来自数字与圆环进度。只有在比赛条件中填入门槛或采用推算值后，才会按它排班。角色星级与芯盒星数、购买次数与持有张数分别记录。</p>
       </details>
     </div>
@@ -184,7 +195,16 @@
   <div id="teamFields"></div>
   <div id="teamError" class="helper" role="alert"></div>
   <p class="helper">特性备注仅供参考，不参与数值计算。<a href="https://news.17173.com/content/11092026/113842214.shtml" target="_blank" rel="noopener noreferrer">角色名单来源</a></p>
-  <div class="row actions"><button id="cancelTeam" class="btn soft">取消</button><button id="saveTeam" class="btn primary">保存队伍</button></div>
+  <div class="row actions teamFooter"><button type="button" id="clearInTeam" class="textbtn clearRosterBtn">清空队员设置</button><button id="cancelTeam" class="btn soft">取消</button><button id="saveTeam" class="btn primary">保存队伍</button></div>
+</dialog>
+<dialog id="clearTeamDialog" aria-labelledby="clearTitle">
+  <h2 id="clearTitle">清空队员设置？</h2>
+  <p>移除四名队员及其属性、专长、训练设置、压力、禁训和备注。重置核心选择，取消当天的指定动作、主持人及事件修正。</p>
+  <p id="keepProgress"></p>
+  <label class="resetProgressLabel"><input id="clearRun" type="checkbox"><span>同时重置本关进度，从第 1 养成日开始</span></label>
+  <p class="helper" id="clearSummary" aria-live="polite"></p>
+  <p class="helper">自定义直播模板与名称纠正记录会保留。清空后可撤回。</p>
+  <div class="row actions"><button type="button" id="cancelClear" class="btn soft" autofocus>取消</button><button type="button" id="confirmClear" class="btn">确认清空</button></div>
 </dialog>
 <dialog id="picker" aria-labelledby="editTitle" aria-describedby="editNote">
   <div class="row"><h2 id="editTitle">修改白天安排</h2><button type="button" id="closePicker" aria-label="关闭白天安排">×</button></div>

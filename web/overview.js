@@ -179,7 +179,133 @@ const OverviewScan=(()=>{
    const left=Math.max(0,r.x-282*r.s),top=Math.max(0,r.y-490*r.s);
    return {actor,pressure,attrs,preview,warnings:[...new Set(warnings)],box:{x:left,y:top,w:Math.min(img.width-left,r.x+282*r.s-left),h:Math.min(img.height-top,r.y+42*r.s-top)},quality:{pscore,bar,nameScore,conf}};
  }
- const recognize=(img,model)=>groups(img).slice(0,12).map(r=>scanOne(img,r,model)).filter(Boolean);
- return {groups,recognize,patches,match};
+ // Team view: locate a repeated line of four lime skill icons. Use the
+ // three attribute strips to refine each card independently of the crop.
+ function badgeRows(img){
+   const {data:d,width:w,height:h}=img,mask=new Uint8Array(w*h),parts=[],stack=[];
+   for(let i=0,j=0;i<mask.length;i++,j+=4){
+     const r=d[j],g=d[j+1],b=d[j+2];
+     if(g>170&&g-b>84&&r-b>47&&g-r>6&&d[j+3]>160)mask[i]=1;
+   }
+   for(let i=0;i<mask.length;i++){
+     if(!mask[i])continue;
+     let l=w,t=h,r=-1,b=-1,count=0;
+     mask[i]=0;stack.push(i);
+     while(stack.length){
+       const n=stack.pop(),x=n%w,y=(n-x)/w;
+       l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);count++;
+       if(x&&mask[n-1]){mask[n-1]=0;stack.push(n-1)}
+       if(x+1<w&&mask[n+1]){mask[n+1]=0;stack.push(n+1)}
+       if(mask[n-w]){mask[n-w]=0;stack.push(n-w)}
+       if(mask[n+w]){mask[n+w]=0;stack.push(n+w)}
+     }
+     const W=r-l+1,H=b-t+1;
+     if(H>=11&&W>.75*H&&W<1.55*H&&count>W*H*.21&&t+3.35*H<h)parts.push({l,t,W,H});
+   }
+   const candidates=[];
+   parts.sort((a,b)=>a.l-b.l);
+   for(let i=0;i<parts.length&&candidates.length<32;i++){
+     const a=parts[i],step=a.H*62/41,row=[a];
+     for(let j=i+1;j<parts.length&&row.length<4;j++){
+       const p=parts[j],n=row.length,gap=p.l-a.l;
+       if(gap>step*1.25*n)break;
+       if(Math.abs(p.t-a.t)>a.H*.17||Math.abs(p.H-a.H)>a.H*.22)continue;
+       if(n===1?Math.abs(gap-step)<step*.22:Math.abs(gap-(row[1].l-a.l)*n)<step*.15)row.push(p);
+     }
+     if(row.length!==4)continue;
+     const s=(row[3].l-row[0].l)/186;
+     candidates.push({x:a.l,y:median(row.map(p=>p.t)),s});
+   }
+   return candidates.sort((a,b)=>Math.abs(a.y-b.y)<a.s*14?a.x-b.x:a.y-b.y);
+ }
+ function cardAnchor(img,r){
+   const {data:d,width:w,height:h}=img;
+   const strip=(x,y)=>{
+     if(x<0||x>=w||y<0||y>=h)return false;
+     const i=4*(y*w+x);
+     return d[i]>57&&d[i]<164&&d[i+1]>57&&d[i+1]<164&&d[i+2]-d[i]<43&&Math.abs(d[i+1]-d[i])<32;
+   };
+   const sample=Math.round(r.x+190*r.s),lines=[];
+   let first=-1;
+   for(let y=Math.floor(r.y+42*r.s);y<Math.ceil(r.y+173*r.s);y++){
+     if(strip(sample,y)){if(first<0)first=y;continue}
+     if(first!==-1&&(y-first)>23*r.s&&(y-first)<39*r.s)lines.push((y+first)/2);
+     first=-1;
+   }
+   if(lines.length!==3||lines.some((v,i)=>Math.abs(v-r.y-(67.8+38.3*i)*r.s)>6*r.s))return null;
+   const left=[],right=[];
+   for(const mid of lines){
+     let a=Math.floor(r.x-15*r.s),b=Math.ceil(r.x+323*r.s),y=Math.floor(mid);
+     while(a<sample&&!strip(a,y))a++;
+     while(b>sample&&!strip(b,y))b--;
+     left.push(a);right.push(b+1);
+   }
+   const edge=median(right),s=(edge-median(left))/315.5;
+   if(Math.abs(s-r.s)>.045*r.s)return null;
+   const x=edge-310.5*s,y=median(lines.map((v,i)=>v-(67.8+38.3*i)*s));
+   return {x,y,s,lines:lines.map(v=>(v-y)/s)};
+ }
+ function boardCard(img,r,m,live){
+   const k=S.kernel(img,r),white=v=>clamp((v-142)/94),dark=v=>clamp((158-v)/96),warnings=[];
+   const tags=r.lines.map((y,i)=>match(m.tags,(x,dy)=>k.feature(34+x,y+dy,59,27,20,10,white),1.4));
+   if(tags.filter((v,j)=>v.key==j&&v.score>.54).length<2)return null;
+   const attrs=r.lines.map((y,i)=>{
+     const text=[],name=["意志","逻辑","感知"][i];
+     for(let j=0;j<6;j++){
+       const pick=(dx,dy)=>k.feature(295.9-15.65*j+dx,y+dy,15.55,23.4,9,13,white);
+       const mass=pick(0,0).reduce((s,v)=>s+v,0);
+       if(mass<4)break;
+       const digit=match(live.numbers,pick,1.05);
+       if(digit.score<.57||!/^[0-9]$/.test(digit.key)){warnings.push(name);return null}
+       if(digit.score<.77||digit.margin<.014)warnings.push(name);
+       text.unshift(digit.key);
+     }
+     if(!text.length){warnings.push(name);return null}
+     return Number(text.join(""));
+   });
+   const samples=m.pressure.concat(m.numeric);
+   const skill=[0,1,2,3].map(i=>{
+     const digit=match(samples,(dx,dy)=>k.feature(37.5+i*62.1+dx,30.6+dy,14.6,17.7,12,15,dark),1.05);
+     if(digit.score<.66||!digit.key){warnings.push(["唱歌","跳舞","游戏","杂谈"][i]);return null}
+     if(digit.score<.8||digit.margin<.018)warnings.push(["唱歌","跳舞","游戏","杂谈"][i]);
+     return Number(digit.key);
+   });
+   const actors=[];
+   if(r.y>=66*r.s)for(const n of [2,3,4,5,6]){
+     const labels=m["names"+n];
+     if(labels)actors.push(match(labels,(x,y)=>k.feature(20.65*n+x,-42+y,41.3*n,39.7,16*n,17,v=>clamp((v-105)/115)),1.8));
+   }
+   actors.sort((a,b)=>b.score-a.score);
+   const best=actors[0],gap=best?best.score-(actors[1]?.score||0):0;
+   const actor=best&&best.score>=.76&&best.margin>.02&&gap>.012?best.key:"";
+   if(!actor)warnings.push("未识别姓名");
+   else if(best.score<.87||gap<.055)warnings.push("姓名");
+   const x=Math.max(0,r.x-17*r.s),y=Math.max(0,r.y-72*r.s);
+   const box={x,y,w:Math.min(img.width,r.x+323*r.s)-x,h:Math.min(img.height,r.y+166*r.s)-y};
+   return {board:true,actor,attrs,skill,pressure:null,warnings,preview:false,box};
+ }
+ function board(img,model,live){
+   const found=[];
+   function inspect(r){
+     if(r.x<0||r.x+305*r.s>img.width||found.some(a=>Math.hypot(a.rect.x-r.x,a.rect.y-r.y)<r.s*24))return;
+     const rect=cardAnchor(img,r);if(!rect)return;
+     const card=boardCard(img,rect,model,live);if(card)found.push({rect,card});
+   }
+   badgeRows(img).forEach(inspect);
+   // Small JPEGs can break a connected icon into pieces. Use regular card
+   // spacing as a second locator, then validate the labels as on any other card.
+   for(const {rect:r} of found.slice())for(let j=-3;j<=3;j++){
+     if(j)inspect({...r,x:r.x+j*372*r.s});
+   }
+   return found.sort((a,b)=>Math.abs(a.rect.y-b.rect.y)<a.rect.s*14?a.rect.x-b.rect.x:a.rect.y-b.rect.y).map(v=>v.card);
+ }
+ function recognize(img,model,live){
+   if(live){
+     const cards=board(img,model,live);
+     if(cards.length)return cards;
+   }
+   return groups(img).slice(0,12).map(r=>scanOne(img,r,model)).filter(Boolean);
+ }
+ return {groups,recognize,patches,match,board};
 })();
 if(typeof module!=="undefined")module.exports=OverviewScan;

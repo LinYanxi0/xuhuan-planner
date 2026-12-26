@@ -23,7 +23,7 @@ $("top").innerHTML=`<div class="topinner"><a class="brand" href="index.html"><im
 <nav aria-label="主导航">${nav("guide","养成速查","book")}${nav("plan","实时排班","calendar")}</nav>
 ${page==="plan"?'<button type="button" id="share" class="btn soft end">'+icon("copy")+'进度与隐私</button>':'<a class="end ghost btn" href="plan.html" id="resume"></a>'}</div>`;
 document.querySelectorAll("[data-icon]").forEach(q=>q.insertAdjacentHTML("afterbegin",icon(q.dataset.icon)));
-document.querySelector("footer").innerHTML=page==="plan"?'<span id="disk">v1.0.0 · 进度保存在当前浏览器。用「进度与隐私」转移或清除。</span><a href="index.html">查看速查</a>':'<span>虚环 · 非官方养成工具　v1.0.0</span><a href="plan.html">进入实时排班</a>';
+document.querySelector("footer").innerHTML=page==="plan"?'<span id="disk">v1.3.0 · 进度保存在当前浏览器。用「进度与隐私」转移或清除。</span><a href="index.html">查看速查</a>':'<span>虚环 · 非官方养成工具　v1.3.0</span><a href="plan.html">进入实时排班</a>';
 const key="xh.plan.v2",prefs="xh.guide.v1",names=["无","小播","中播","大播"],C=[[1,"单核"],[2,"双核"]],T=[[50,"−50"],[60,"−60"]],K=[[1,"小播"],[2,"中播"],[3,"大播"]];
 const esc=v=>String(v).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
 let teamNames=E.examples.slice();
@@ -39,11 +39,11 @@ const select=(id,value,disabled=false)=>$(id).querySelectorAll("button").forEach
 let timer;
 function note(s){$("toast").textContent=s;clearTimeout(timer);timer=setTimeout(()=>$("toast").textContent="",3600)}
 const storage=read(key);
-if(E.valid(storage?.state))teamNames=E.team(storage.state);
+if(E.valid(storage?.state)&&!storage.state.forming)teamNames=E.team(storage.state);
 if(page==="guide"){
   reference(esc);const r=read(prefs);
   let n=E.valid(storage?.state)?storage.state.n:r?.n===1?1:2,t=E.valid(storage?.state)?storage.state.talk:(Number.isInteger(r?.amount)&&r.amount>=0&&r.amount<=100?r.amount:56);
-  const resume=()=>{const stored=read(key);$("resume").textContent=E.valid(stored?.state)?`继续第 ${stored.state.day} 养成日`:"打开排班"};
+  const resume=()=>{const stored=read(key);$("resume").textContent=E.valid(stored?.state)?stored.state.forming?"继续组队":`继续第 ${stored.state.day} 养成日`:"打开排班"};
   resume();window.addEventListener("pageshow",resume);
   function art(){
     const paths=Array.from({length:50},(_,i)=>`<ellipse rx="${172+i*.86}" ry="${52+i*.96}" transform="rotate(${-25+i*.26})" opacity="${.1+.10*Math.sin(i/15)}" stroke="url(#sweep)" stroke-width="1.3"/>`).join("");
@@ -66,6 +66,7 @@ if(page==="guide"){
   function guide(){
     select("gn",n);write(prefs,{n,amount:t});
     const previous=read(key)?.state,cores=E.valid(previous)?(previous.cores||[0,1]):[0,1];
+    teamNames=E.valid(previous)&&!previous.forming?E.team(previous):E.examples.slice();
     const mask=E.core({n,cores}),items=E.sample(n,t,Math.min(5,previous?.sim?.rounds||5),cores);
     const will=items.flatMap(v=>v.days).reduce((s,z)=>s+E.num[z.T&mask],0),per=items.flatMap(v=>v.days).reduce((s,z)=>s+E.num[z.T&~mask],0);
     $("sumbase").innerHTML=`<strong>${items.length} 轮示例 · 共 ${will} 次意志、${per} 次感知</strong><br>${esc(who(mask))} 练意志，${esc(who(15&~mask))} 练感知。首轮两天全员都练。`;
@@ -75,6 +76,7 @@ if(page==="guide"){
     $("routine").innerHTML='<div class="rrow header">'+cols.map(v=>"<span>"+v+"</span>").join("")+"</div>"+
       items.map(({i,days})=>days.map((z,j)=>`<div class="rrow ${j?"":"first"}">`+
       ["第 "+(2*i+j-1)+" 天",byMask(z.L),byMask(z.T&mask),byMask(z.T&~mask),byMask(15&~(z.L|z.T)),esc(num(z.h))].map((v,l)=>`<span data-col="${cols[l]}" class="${l===0?"topic":l===1?"l":""}">${v}</span>`).join("")+"</div>").join("")).join("");
+    if(previous?.forming)$("sumbase").prepend("队伍未满，以下使用示例角色。",document.createElement("br"));
     $("guideTip").textContent="表中只列养成日。每两个养成日之后，下一个白天单独比赛。最后一轮无需给后续留压力，实时排班会结合具体门槛调整。";
   }
   art();group("gn",C,v=>{n=v;guide()});$("gt").value=t;$("gt").oninput=()=>{if($("gt").validity.valid){t=+$("gt").value;guide()}};guide();
@@ -282,13 +284,15 @@ function initNight(){
   $("saveTeam").onclick=()=>{
     const order=Array.from($("teamFields").children,node=>+node.dataset.slot);
     const team=order.map(i=>$("name"+i).value.trim()),notes=order.map(i=>$("note"+i).value.trim());
-    if(!E.validTeam(team)){$("teamError").textContent="请为四名队员填写不同的名字，每个名字最多 20 个字符。";return}
+    if(!E.validTeam(team,!!state.forming)){$("teamError").textContent=state.forming?"已选队员的名字不能重复，每个名字最多 20 个字符。":"请为四名队员填写不同的名字，每个名字最多 20 个字符。";return}
     push();
     E.remap(state,order);
     const old=E.team(state).slice(),profiles=state.sim.people;
     state.sim.people=team.map((v,i)=>{
+      if(!v)return E.person("");
       const j=old.indexOf(v);
       if(j>=0)return E.copy(profiles[j]);
+      if(!old[i])return E.person(v);
       if(!E.roster.includes(v)&&v!=="塔菲")return E.copy(profiles[i]);
       return E.person(v);
     });
@@ -300,12 +304,14 @@ function initNight(){
     const ban=order.map(i=>Number($("ban"+i).value));
     if(!state.phase&&ban.some((v,i)=>v!==(state.ban?.[i]||0)))state.lock=null;
     state.ban=ban;
+    E.finishRoster(state);
     $("roster").close();refresh();note("已保存队员设置");
   };
 }
-function openTeam(){
+function openTeam(focusSlot){
   $("teamError").textContent="";
   $("teamInfo").textContent="用上移、下移调整顺序。核心身份、属性、压力和当天安排会跟随队员。若只想更换核心，可直接在「当前进度」中选择。";
+  if(state.forming)$("teamInfo").textContent="可选择内置角色或输入自定义名字。暂时不填的位置保留为空位，四人到齐后自动排班。";
   $("teamFields").innerHTML=E.I.map(i=>`<div class="teamRow" data-slot="${i}"><div class="teamTitle"><span></span><div class="moveButtons"><button type="button" class="textbtn" data-shift="-1">上移</button><button type="button" class="textbtn" data-shift="1">下移</button></div></div>
   <div class="both"><label>候选角色<select id="candidate${i}"></select></label>
   <label>显示名字<input id="name${i}" type="text" maxlength="20" autocomplete="off"></label></div>
@@ -313,7 +319,8 @@ function openTeam(){
   <label>剩余禁训<select id="ban${i}"><option value="0">无</option><option value="1">1 天</option><option value="2">2 天</option></select></label></div></div>`).join("");
   for(const i of E.I){
     const list=$("candidate"+i),input=$("name"+i);
-    list.add(new Option("自定义",""));E.roster.forEach(v=>list.add(new Option(v,v)));
+    list.add(new Option(state.forming?"请选择或自定义":"自定义",""));E.roster.forEach(v=>list.add(new Option(v,v)));
+    input.placeholder="可自定义名字";
     input.value=num(i);list.value=E.roster.includes(num(i))?num(i):"";
     list.onchange=()=>{if(list.value)input.value=list.value;else{input.focus();input.select()}};
     input.oninput=()=>{list.value=E.roster.includes(input.value)?input.value:""};
@@ -335,7 +342,57 @@ function openTeam(){
       };
     });
   });
-  paint();$("roster").showModal();
+  paint();$("roster").showModal();$("roster").scrollTop=0;
+  if(Number.isInteger(focusSlot))$("candidate"+focusSlot).focus();
+}
+function describeClear(){
+  $("clearSummary").textContent=$("clearRun").checked?
+    "同时清空本关粉丝、积分、芯盒、心得卡、比赛目标和直播候选。保留关卡长度、人数上限与减压参数。":
+    "保留本关进度、比赛目标和直播候选。与原队员关联的感知总值、达标人数和主持人会重置。";
+}
+function requestClear(){
+  $("clearRun").checked=false;
+  $("keepProgress").textContent=state.phase?
+    "当前已确认的安排及结算将取消，返回第 "+state.day+" 养成日白天。":"默认保留第 "+state.day+" 养成日的进度。";
+  describeClear();$("clearTeamDialog").showModal();
+}
+$("clearRoster").onclick=$("clearInTeam").onclick=requestClear;
+$("clearRun").onchange=describeClear;
+$("cancelClear").onclick=()=>$("clearTeamDialog").close();
+$("confirmClear").onclick=()=>{
+  const fresh=E.clearRoster(state,$("clearRun").checked);
+  if(!E.valid(fresh)){note("暂时无法清空，已保留原队伍");return}
+  push();state=fresh;
+  $("clearTeamDialog").close();
+  if($("roster").open)$("roster").close();
+  $("teamFields").replaceChildren();
+  $("edBody").replaceChildren();
+  $("deltaGrid").replaceChildren();
+  $("forecastSettings").open=false;
+  refresh();note("已清空队员设置，可撤回上一步");
+  document.querySelector(".plantop").scrollIntoView({block:"start"});
+};
+$("emptyImport").onclick=()=>$("playersOpen").click();
+$("emptyEdit").onclick=()=>openTeam();
+function showVacancies(){
+  days=null;
+  document.querySelector(".workspace").hidden=true;
+  $("finish").hidden=true;$("finish").replaceChildren();
+  $("teamEdit").hidden=false;$("profileEdit").hidden=true;
+  $("undo").disabled=!past.length;$("share").disabled=false;
+  for(const id of ["status","actiontext","preview","todayNumbers","showResult","talkbox","traits","goalInfo","gain","buttons","showInfo","pinSummary","eventdelta","primary","secondary","manager","lucky","dateWho"])$(id).replaceChildren();
+  for(const cell of $("squad").querySelectorAll(".member b,.role,.do,.nightval,.press"))cell.replaceChildren();
+  const n=teamNames.filter(Boolean).length,c=E.calendar(state.day);
+  $("emptyProgress").textContent="已设置 "+n+" / 4 人";
+  $("emptyWhen").textContent="第 "+c.r+" 轮 · 第 "+state.day+" 养成日　还需添加 "+(4-n)+" 名队员";
+  const places=$("emptyPlaces");places.replaceChildren();
+  for(const i of E.I){
+    const b=document.createElement("button"),who=document.createElement("b"),slot=document.createElement("small"),meta=document.createElement("span");
+    b.type="button";b.className="emptyPlace"+(num(i)?" filled":"");
+    slot.textContent="位置 "+(i+1);who.textContent=num(i)||"＋ 添加队员";
+    meta.textContent=num(i)?"晨压 "+state.p[i]:"空位";
+    b.append(slot,who,meta);b.onclick=()=>openTeam(i);places.append(b);
+  }
 }
 function nightSelect(id,blank,v){
   const s=$(id);s.replaceChildren();s.add(new Option(blank,"-1"));
@@ -446,6 +503,7 @@ function render(){
 }
 function refresh(skip=false){
   E.upgrade(state);$("day").max=state.sim.rounds*2;teamNames=E.team(state);
+  $("emptyTeam").hidden=!state.forming;
   if(state.phase&&!state.eve)state.eve=E.evening(state);
   E.I.forEach(i=>{$("actual"+i).disabled=!state.phase;$("p"+i).disabled=!!state.phase});
   if(!skip){
@@ -456,6 +514,7 @@ function refresh(skip=false){
     for(const q of ["w","g","need"])editableNumber(q,state[q],true);
     $("s").value=state.s;
   }
+  if(state.forming){showVacancies();save();return}
   if(inputError()){alertText(inputError());enable(false);return}
   days=E.plan(state);render();save();
 }
@@ -484,7 +543,7 @@ document.querySelectorAll("[data-inc]").forEach(b=>b.onclick=()=>{
 $("undo").onclick=()=>{if(past.length){state=past.pop();refresh();note("已回到上一步")}};
 $("reset").onclick=()=>modal("重新开局","保留队员、专长、训练增量、人数上限和关卡长度，清空属性进度、压力、禁训及本轮数据。","重新开局",()=>{
  push();const old=state.sim;state={...E.initial(),n:state.n,cores:state.cores.slice(),talk:state.talk,nextTalk:state.talk,team:teamNames.slice(),notes:state.notes?.slice()||["","","",""]};
- Object.assign(state.sim,{limit:old.limit,rounds:old.rounds,compact:old.compact,people:old.people.map(p=>({...E.copy(p),v:[null,null,null],earned:[0,0,0]}))});refresh()
+ Object.assign(state.sim,{limit:old.limit,rounds:old.rounds,compact:old.compact,boardSeen:!!old.boardSeen,people:old.people.map(p=>({...E.copy(p),v:[null,null,null],earned:[0,0,0]}))});E.finishRoster(state);refresh()
 });
 const metrics=makeDataUI({E,$,esc,readState:()=>state,commit:o=>{push();state=o;refresh()},go,reset:()=>$("reset").click(),note});
 const offline=location.protocol==="file:";

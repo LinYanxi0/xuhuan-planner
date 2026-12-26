@@ -10,13 +10,14 @@ const Transfer=(()=>{
    const result=pick(o,"day n cores p k s w g need talk nextTalk nextK phase pins team ban date pick before dated daily rerank");
    for(const k of ["lockedTalk","lockedH","program","anchor"])if(Number.isInteger(o[k]))result[k]=o[k];
    if(o.match===true)result.match=true;
+   if(o.forming===true)result.forming=true;
    if(o.complete)result.complete={win:o.complete.win};
    result.notes=["","","",""];
-   if(!custom&&result.team)result.team=result.team.map((v,i)=>E.roster.includes(v)||v==="塔菲"?v:"队员 "+(i+1));
+   if(!custom&&result.team)result.team=result.team.map((v,i)=>!v||E.roster.includes(v)||v==="塔菲"?v:"队员 "+(i+1));
    for(const key of ["lock","preview"])if(o[key])result[key]=pick(o[key],"L T h flip");
    if(o.eve)result.eve=pick(o.eve,"actual mode target lucky date pick");
    if(o.sim){
-     const s=o.sim,sim=pick(s,"rounds limit fans pts chips fanAdd ptAdd purchases owned sense slots capacity selected compact");
+     const s=o.sim,sim=pick(s,"rounds limit fans pts chips fanAdd ptAdd purchases owned sense slots capacity selected compact boardSeen");
      sim.people=s.people.map(p=>pick(p,"star skill v t earned"));
      sim.goal=pick(s.goal,"fans chips type value count grade met cards");
      if(!custom&&!/^(?:[A-FS]{1,3}[+−-]?)?$/i.test(sim.goal.grade))sim.goal.grade="";

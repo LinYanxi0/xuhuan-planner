@@ -7,10 +7,14 @@ function screenshotInput({E,$,readState,commit,open,note,fromEditor}){
     mode=next;
     const isPlayer=mode==="player";
     $("scanTitle").textContent=isPlayer?"导入队员总览":mode==="auto"?"识别截图":"识别直播截图";
-    $("scanHint").textContent=isPlayer?"每人一张，可连续粘贴或多选。按名字匹配位置，确认后将所选队员的三项属性与晨压替换为截图值。只在白天行动前导入。":originalHint;
+    $("scanHint").textContent=isPlayer?"可直接粘贴一张四人总览，或逐人导入详情图。整队图请保留姓名、直播专长图标和三行属性。确认前都可以修改。":originalHint;
     $("scanConfig").hidden=isPlayer;$("playerNote").hidden=!isPlayer;
     $("scanManual").textContent=editing?"返回编辑":isPlayer?"手动录入属性":"手动填写";
     if(!isPlayer)$("broadcastNames").replaceChildren(...Programs.titles().map(t=>new Option(t,t)));
+    if(source?.forming&&isPlayer){
+      $("scanHint").textContent="可用一张四人总览填入空位，也支持分次导入个人详情。确认前可调整位置、属性、晨压和直播专长。";
+      $("scanManual").textContent="手动选择队员";
+    }
   }
   let refs=null,items=[],active=0,epoch=0,source,editing=false,messages=[];
   const num=(name,n,max=999999999)=>`<label>${name}<input type="number" inputmode="numeric" min="0" max="${max}" step="1" placeholder="未知" value="${n??""}"></label>`;
@@ -25,8 +29,12 @@ function screenshotInput({E,$,readState,commit,open,note,fromEditor}){
       else if(slots.size<n)warning="有多张截图指向同一个位置，请调整或取消勾选。";
       else if(chosen.some(x=>!x.name)||names.size<n)warning="请核对姓名，避免重名或空白。";
       else if(chosen.some(x=>[x.p,...x.v].some(q=>!Number.isInteger(q)||q<0||q>999999)||x.p>100))warning="请补全属性与压力，压力范围 0～100。";
+      else if(chosen.some(x=>x.skill.some(v=>v!==null&&(!Number.isInteger(v)||v<0||v>9999))))warning="直播专长请填 0～9999 的整数，未知项可以留空。";
       button.disabled=!!active||!n||!!warning;
-      button.textContent=n?`导入 ${n} 人并重排`:"确认并排班";
+      button.textContent=n?`导入 ${n} 人`+(source.forming&&E.team(source).some((v,i)=>!v&&!slots.has(i))?"":"并重排"):"确认导入";
+      if(items.some(row=>row.board)){
+        $("scanHint").textContent=source.sim.boardSeen?"整队图不含压力，已按姓名保留原晨压，新队员默认 0。属性和直播专长取自本次截图，请核对后导入。":"首次导入整队图，晨压默认 0，可手动填写。后续导入按姓名保留晨压。请核对三项属性和四项直播专长。";
+      }
       $("scanStatus").textContent=active?"正在识别队员…":[n?`已选 ${n} / 4 人`:"",warning,...messages.slice(-2)].filter(Boolean).join("　");
       $("overviewTotal").textContent=n&&!warning?`所选队员感知合计 ${chosen.reduce((s,a)=>s+a.v[2],0)}　·　最高晨压 ${Math.max(...chosen.map(a=>a.p))}`:"可只导入一名队员，其余位置不变。";
       return;
@@ -49,7 +57,7 @@ function screenshotInput({E,$,readState,commit,open,note,fromEditor}){
     $("scanLimit").value=source.sim.limit;
     $("preservePins").checked=false;
     $("keepPinLabel").hidden=!(source.pins||[]).some(i=>i>=0);
-    switchMode(editing?"stream":requested);
+    switchMode(source.forming?"player":editing?"stream":requested);
     status();modal.showModal();modal.scrollTop=0;return true;
   }
   function draw(sourceCanvas,r){
@@ -87,42 +95,85 @@ function screenshotInput({E,$,readState,commit,open,note,fromEditor}){
     };
     wrap.oninput=update;items.push({keep,parse,inputs,remember:wrap.querySelector(".rememberCard"),original,signature:r.signature});list.append(wrap);update();
   }
-  const canon=n=>({"东爱璃Lovely":"东爱璃","雪糕cheese":"雪糕","塔菲":"永雏塔菲","七海Nana7mi":"七海"}[n]||n);
-  function drawPlayer(sourceCanvas,r){
+  const aliases=new Map([["东爱璃Lovely","东爱璃"],["雪糕cheese","雪糕"],["塔菲","永雏塔菲"],["七海Nana7mi","七海"]]);
+  const canon=n=>aliases.get(n)||n;
+  function drawPlayer(sourceCanvas,r,suggested=-1){
     const {box,actor,pressure,attrs,warnings,preview}=r,names=E.team(source);
-    const prior=names.findIndex(n=>canon(n)===actor);
+    const prior=names.findIndex(n=>n&&canon(n)===actor);
+    const used=items.filter(row=>row.keep.checked).map(row=>row.parse().slot);
+    const target=prior>=0?prior:suggested>=0?suggested:names.findIndex((n,i)=>!n&&!used.includes(i));
     const wrap=document.createElement("article");
-    wrap.className="scanItem playerImport";
+    wrap.className="scanItem playerImport"+(r.board?" squadCard":"");
     wrap.innerHTML=`<div class="row scanHead"><label><input type="checkbox">导入此人</label><span class="${warnings.length||prior<0?"yellow":"green"}"></span></div>
       <div class="playerCard"><canvas aria-label="队员原图"></canvas>
       <div class="scanData"><div class="numGrid cols2"><label>队伍位置<select></select></label><label>姓名<input type="text" maxlength="20" placeholder="填写姓名"></label></div>
       <div class="numGrid cols4 statInputs">${["意志","逻辑","感知","晨压"].map((dim,i)=>num(dim,i===3?pressure:attrs[i],i===3?100:999999)).join("")}</div>
-      <div class="helper comparison"></div></div></div>`;
+      <div class="helper comparison"></div>
+      <div class="reviewSkills">
+        <div class="skillHeading"><b>直播专长</b><span class="skillSource"></span><button type="button" class="skillRevert" hidden>恢复带入值</button></div>
+        <div class="numGrid cols4 skillInputs">${E.skills.map(dim=>num(dim,null,9999)).join("")}</div>
+        <div class="helper">按当前星级填写，留空表示未知，不计入直播点数。</div>
+      </div></div></div>`;
     const ca=wrap.querySelector("canvas");ca.width=450;ca.height=Math.min(450,Math.round(ca.width*box.h/box.w));
     ca.getContext("2d").drawImage(sourceCanvas,box.x,box.y,box.w,box.h,0,0,ca.width,ca.height);
-    const keep=wrap.querySelector('input[type="checkbox"]'),sel=wrap.querySelector("select"),name=wrap.querySelector('input[type="text"]'),inputs=Array.from(wrap.querySelectorAll('input[type="number"]'));
+    const keep=wrap.querySelector('input[type="checkbox"]'),sel=wrap.querySelector("select"),name=wrap.querySelector('input[type="text"]'),inputs=Array.from(wrap.querySelectorAll('.statInputs input'));
+    const skillInputs=Array.from(wrap.querySelectorAll(".skillInputs input")),revert=wrap.querySelector(".skillRevert"),skillSource=wrap.querySelector(".skillSource");
     const msg=wrap.querySelector(".scanHead>span");
-    msg.textContent=warnings.length?warnings.join(" · "):prior<0?"请选择队伍位置":"已按姓名匹配";
+    msg.textContent=warnings.length?"请核对 · "+warnings.join(" · "):prior>=0?"已按姓名匹配":target>=0?(names[target]?"将更换该位置的队员":"已分配空位，位置可改"):"请选择队伍位置";
     keep.checked=!preview;
-    sel.add(new Option("选择位置","-1"));names.forEach((v,i)=>sel.add(new Option((i+1)+" · "+v+(E.isCore(source,i)?"（核心）":""),String(i))));
-    sel.value=String(prior);name.value=prior<0?actor:names[prior];
+    sel.add(new Option("选择位置","-1"));names.forEach((v,i)=>sel.add(new Option((i+1)+" · "+(v||"空位")+(v&&E.isCore(source,i)?"（核心）":""),String(i))));
+    sel.value=String(target);name.value=prior<0?actor:names[prior];
     for(const q of inputs)q.required=true;
-    const parse=()=>({slot:+sel.value,name:name.value.trim(),v:inputs.slice(0,3).map(n=>n.valueAsNumber),p:inputs[3].valueAsNumber});
+    // Match by name, never by destination slot. Manual edits belong to the
+    // imported card and survive corrections to its name and position.
+    const touched=new Set();
+    let matched=null,initialSkill=[],origin="",pressureChanged=false,pressureText="";
+    inputs[3].oninput=()=>{pressureChanged=true};
+    const syncSkills=()=>{
+      const person=canon(name.value.trim());
+      if(matched!==person){
+        matched=person;
+        const idx=names.findIndex(v=>v&&canon(v)===person);
+        const previous=idx>=0?source.sim.people[idx].skill:E.person(person).skill;
+        initialSkill=previous;
+        origin=initialSkill.every(v=>v===null)?"可手动填写":idx>=0?"沿用队员设置":"已填参考值";
+        if(r.board){
+          initialSkill=r.skill.map((v,j)=>v??(idx>=0?previous[j]:null));
+          origin=r.skill.includes(null)?"请核对未读项":"来自整队截图";
+          const keepPressure=source.sim.boardSeen&&idx>=0;
+          if(!pressureChanged)inputs[3].value=keepPressure?source.p[idx]:0;
+          pressureText=keepPressure?"沿用原晨压 "+source.p[idx]:source.sim.boardSeen?"新队员晨压默认 0":"首次导入晨压默认 0";
+        }
+        skillInputs.forEach((q,i)=>{if(!touched.has(i))q.value=initialSkill[i]??""});
+      }
+      skillSource.textContent=touched.size?"已手填 "+touched.size+" 项":origin;
+      revert.hidden=!touched.size;
+      skillInputs.forEach((q,i)=>q.classList.toggle("changedSkill",touched.has(i)));
+    };
+    const parse=()=>({slot:+sel.value,name:name.value.trim(),v:inputs.slice(0,3).map(n=>n.valueAsNumber),p:inputs[3].valueAsNumber,
+      skill:skillInputs.map(q=>q.validity.badInput?NaN:q.value===""?null:q.valueAsNumber)});
     const update=()=>{
+      syncSkills();
       const a=parse(),i=a.slot;
       wrap.classList.toggle("omit",!keep.checked);
-      wrap.querySelector(".comparison").textContent=i<0?"指定导入位置后再确认。":(canon(names[i])===canon(a.name)?"将替换":"将改名并替换")+"第 "+(i+1)+" 位 · 原有数值 "+[...source.sim.people[i].v,source.p[i]].map(v=>v===null?"—":v).join(" / ");
+      wrap.querySelector(".comparison").textContent=i<0?"指定导入位置后再确认。":!names[i]?"将填入第 "+(i+1)+" 个位置。":(canon(names[i])===canon(a.name)?"将替换":"将改名并替换")+"第 "+(i+1)+" 位 · 原有数值 "+[...source.sim.people[i].v,source.p[i]].map(v=>v===null?"—":v).join(" / ");
+      if(r.board)wrap.querySelector(".comparison").textContent+="　·　"+(pressureChanged?"晨压已手改":pressureText);
       status();
     };
     sel.onchange=()=>{if(+sel.value>=0&&!name.value.trim())name.value=names[+sel.value];update()};
-    name.onchange=()=>{const m=names.findIndex(n=>canon(n)===canon(name.value.trim()));if(m>=0)sel.value=m;update()};
-    wrap.oninput=update;items.push({keep,parse,inputs});list.append(wrap);update();
+    name.onchange=()=>{const m=names.findIndex(n=>n&&canon(n)===canon(name.value.trim()));if(m>=0)sel.value=m;update()};
+    skillInputs.forEach((q,i)=>{
+      q.onfocus=()=>q.select();
+      q.oninput=()=>touched.add(i);
+    });
+    revert.onclick=()=>{touched.clear();matched=null;update()};
+    wrap.oninput=update;items.push({keep,parse,inputs:[...inputs,...skillInputs],board:!!r.board});list.append(wrap);update();
   }
   function savePlayers(selected){
     const fresh=E.copy(source),s=fresh.sim,old=E.team(source),newNames=old.slice(),rows=selected.map(x=>x.parse());
     for(const a of rows)newNames[a.slot]=a.name;
-    if(!E.validTeam(newNames)){messages.push("与未导入队员重名，请核对队伍位置。");status();return}
-    const order=newNames.map(a=>old.findIndex(b=>canon(a)===canon(b)));
+    if(!E.validTeam(newNames,!!source.forming)){messages.push("与未导入队员重名，请核对队伍位置。");status();return}
+    const order=newNames.map((a,i)=>a?old.findIndex(b=>canon(a)===canon(b)):i);
     const available=E.I.filter(i=>!order.includes(i));
     if(new Set(order.filter(j=>j>=0)).size===order.filter(j=>j>=0).length)
       E.remap(fresh,order.map(i=>i<0?available.shift():i));
@@ -132,7 +183,7 @@ function screenshotInput({E,$,readState,commit,open,note,fromEditor}){
     for(const a of rows){
       const i=a.slot,j=old.findIndex(n=>canon(n)===canon(a.name));
       const person=j<0?E.person(canon(a.name)):E.copy(source.sim.people[j]);
-      person.v=a.v;person.earned=[0,0,0];s.people[i]=person;fresh.p[i]=a.p;
+      person.v=a.v;person.skill=a.skill.slice();person.earned=[0,0,0];s.people[i]=person;fresh.p[i]=a.p;
       if(j<0&&fresh.daily)fresh.daily[i]=[0,0,0];
       fresh.notes[i]=j<0?"":source.notes?.[j]||"";
       fresh.ban[i]=a.p>=100?2:j<0?0:source.ban?.[j]||0;
@@ -142,8 +193,10 @@ function screenshotInput({E,$,readState,commit,open,note,fromEditor}){
       if(rows.every(a=>source.sim.people[a.slot].v[2]!==null))s.sense=Math.max(0,s.sense+rows.reduce((q,a)=>q+a.v[2]-source.sim.people[a.slot].v[2],0));
       else s.sense=null;
     }
+    if(selected.some(row=>row.board))s.boardSeen=true;
+    E.finishRoster(fresh);
     if(!E.valid(fresh)){messages.push("姓名或数值不正确，请核对。");status();return}
-    modal.close();commit(fresh);note("已更新 "+rows.length+" 名队员的晨间属性和压力");
+    modal.close();commit(fresh);note("已更新 "+rows.length+" 名队员的属性、晨压和直播专长");
   }
   async function add(fileList){
     const files=[...fileList].filter(v=>v&&v.type.startsWith("image/"));
@@ -166,12 +219,22 @@ function screenshotInput({E,$,readState,commit,open,note,fromEditor}){
           let lineup=[];
           if(mode!=="stream"){
             playerRefs=playerRefs||StreamScan.unpack(PlayerFeatures);
-            lineup=OverviewScan.recognize(data,playerRefs);
+            lineup=OverviewScan.recognize(data,playerRefs,refs);
           }
           if(lineup.length){
             switchMode("player");
-            for(const r of lineup)drawPlayer(canvas,r);
-          }else if(mode==="player")messages.push("未找到队员，请保留姓名、压力条及三项属性的完整白底区域。");
+            const names=E.team(source),reserved=new Set(items.filter(a=>a.keep.checked).map(a=>a.parse().slot));
+            for(const row of lineup)if(row.actor)reserved.add(names.findIndex(n=>n&&canon(n)===row.actor));
+            for(const row of lineup){
+              let slot=-1;
+              if(row.board&&!names.some(n=>n&&canon(n)===row.actor)){
+                slot=E.I.find(i=>!reserved.has(i)&&!names[i])??E.I.find(i=>!reserved.has(i))??-1;
+                if(slot>=0)reserved.add(slot);
+              }
+              drawPlayer(canvas,row,slot);
+            }
+            if(lineup[0].board&&lineup.length<4)messages.push("整队图只读到 "+lineup.length+" 人，请核对是否截全。");
+          }else if(mode==="player")messages.push("未找到队员。整队图请保留专长和完整属性栏，个人图请保留姓名、压力和白底属性区。");
           else {
             const results=StreamScan.recognize(data,refs);
             if(!results.length)messages.push("未找到完整直播卡或总览，请保留完整信息再试。");
@@ -198,7 +261,7 @@ function screenshotInput({E,$,readState,commit,open,note,fromEditor}){
   $("scanOpen").onclick=()=>start("stream");$("scanClose").onclick=()=>modal.close();
   $("scanFile").onchange=e=>{const all=[...e.target.files];e.target.value="";add(all)};
   $("uploadChoose").onclick=()=>$("scanFile").click();
-  $("scanManual").onclick=()=>{modal.close();if(!editing)open(mode==="player"?"profile":"stream")};
+  $("scanManual").onclick=()=>{const blank=source?.forming;modal.close();if(blank)$("teamEdit").click();else if(!editing)open(mode==="player"?"profile":"stream")};
   window.addEventListener("paste",e=>{
     const files=[...(e.clipboardData?.files||[])].filter(v=>v.type.startsWith("image/"));
     if(files.length){e.preventDefault();add(files)}

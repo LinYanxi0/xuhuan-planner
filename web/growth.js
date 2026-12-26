@@ -40,9 +40,33 @@ const Growth=(base=>{
   return {star:null,skill:ix<0?[null,null,null,null]:samples[ix].slice(),v:nil(),t:rates(),earned:zeros()};
  };
  const blank=names=>({rounds:5,limit:3,people:names.map(person),fans:null,pts:null,chips:null,fanAdd:0,ptAdd:0,
-   goal:goal(),purchases:0,owned:null,sense:null,slots:null,capacity:36,shows:[],last:[],selected:-1,compact:false});
+   goal:goal(),purchases:0,owned:null,sense:null,slots:null,capacity:36,shows:[],last:[],selected:-1,compact:false,boardSeen:false});
  function initial(){
   const o=base.initial();o.cores=[0,1];o.team=examples.slice();o.sim=blank(o.team);o.date=false;o.pick=-1;o.before=true;return o;
+ }
+ function finishRoster(o){
+   delete o.forming;
+   for(const i of I)if(!o.team[i]){
+     o.forming=true;
+     o.p[i]=0;o.ban[i]=0;o.notes[i]="";o.pins[i]=-1;
+     o.sim.people[i]={...person(""),t:[zeros(),zeros(),zeros()]};
+   }
+   return o;
+ }
+ function clearRoster(o,fromStart=false){
+   const fresh=initial(),s=fresh.sim,prior=o.sim;
+   fresh.team=["","","",""];
+   fresh.talk=o.talk;fresh.nextTalk=fromStart?o.talk:o.nextTalk;
+   fresh.before=o.before!==false;
+   for(const k of ["rounds","limit","compact"])s[k]=prior[k];
+   s.boardSeen=!!prior.boardSeen;
+   if(!fromStart){
+     for(const k of ["day","k","s","w","g","nextK"])fresh[k]=o[k];
+     for(const k of ["fans","pts","chips","fanAdd","ptAdd","purchases","owned","slots","capacity","selected"])s[k]=prior[k];
+     s.goal={...prior.goal,met:null};
+     for(const k of ["shows","last"])s[k]=prior[k].map(q=>({...copy(q),host:-1}));
+   }
+   return finishRoster(fresh);
  }
  function upgrade(o){
   if(!o.sim)o.sim=blank(team(o));
@@ -73,7 +97,7 @@ const Growth=(base=>{
  const cardOK=c=>!!c&&str(c.title,40)&&vec(c.req,4,v=>range(v,0,9999))&&may(c.fans)&&may(c.pts)&&vec(c.common,3)&&vec(c.extra,3)&&range(c.host,-1,3);
  function simOK(s){
   const g=s?.goal;
-  return !!g&&range(s.rounds,1,5)&&range(s.limit,1,4)&&typeof s.compact==="boolean"&&
+  return !!g&&(s.boardSeen===undefined||typeof s.boardSeen==="boolean")&&range(s.rounds,1,5)&&range(s.limit,1,4)&&typeof s.compact==="boolean"&&
     vec(s.people,4,p=>p&&(p.star===null||range(p.star,1,5))&&vec(p.skill,4,x=>x===null||range(x,0,9999))&&vec(p.v,3,may)&&vec(p.earned,3,signed)&&vec(p.t,3,r=>vec(r,3)))&&
     [s.fans,s.pts,s.chips,g.fans,g.chips,g.value].every(may)&&numeric(s.fanAdd)&&numeric(s.ptAdd)&&
     range(g.count,1,4)&&["person","total","mean","cards","owned"].includes(g.type)&&str(g.grade,16)&&(g.met===null||range(g.met,0,4))&&
@@ -266,6 +290,7 @@ const Growth=(base=>{
   return best;
  }
  function plan(o){
+  if(o.forming)return null;
   if(!o.sim)return base.plan(o);
   if(o.phase){
     const arr=base.plan(applied(o));
@@ -313,6 +338,6 @@ const Growth=(base=>{
   if(o.sim&&o.day>=o.sim.rounds*2)return {...o,complete:{win}};
   return next(o,z,win);
  }
- return {...base,initial,upgrade,examples,samples,skills,dims,kinds,rates,card,goal,exampleGoal,roundTwo,roundThree,goalForRound,tiers,estimate,thresholds,gradeHint,slots,observed,person,blank,copy,valid,totalSkills,options,rules,forecastAction,showOf,calc,progress,plan,lock,apply,forecast:next,advance,adjusted,withoutDay,blankDay,changeUnits};
+ return {...base,initial,clearRoster,finishRoster,upgrade,examples,samples,skills,dims,kinds,rates,card,goal,exampleGoal,roundTwo,roundThree,goalForRound,tiers,estimate,thresholds,gradeHint,slots,observed,person,blank,copy,valid,totalSkills,options,rules,forecastAction,showOf,calc,progress,plan,lock,apply,forecast:next,advance,adjusted,withoutDay,blankDay,changeUnits};
 })(typeof module!=="undefined"?require("./engine.js"):Engine);
 if(typeof module!=="undefined")module.exports=Growth;

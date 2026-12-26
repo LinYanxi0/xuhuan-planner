@@ -264,13 +264,18 @@ const Engine=(()=>{
   const ready=z=>z&&[z.L,z.T,z.flip].every(v=>Number.isInteger(v)&&v>=0&&v<=15)&&I.includes(z.h)&&(z.flip&z.T)===z.flip;
   const four=(a,check)=>Array.isArray(a)&&a.length===4&&a.every(check);
   const line=(v,len)=>typeof v==="string"&&v.length<=len&&!/[\u0000-\u001F\u007F]/.test(v);
-  const validTeam=x=>four(x,v=>line(v,20)&&v.trim().length>0)&&new Set(x.map(v=>v.trim())).size===4;
+  const validTeam=(x,partial=false)=>{
+    if(!four(x,v=>line(v,20)&&(v.trim().length>0||(partial&&v===""))))return false;
+    const selected=x.filter(Boolean).map(v=>v.trim());
+    return new Set(selected).size===selected.length;
+  };
   const validEve=x=>x&&four(x.actual,v=>Number.isInteger(v)&&v>=0&&v<=100)&&[0,1].includes(x.mode)&&typeof x.date==="boolean"&&[x.target,x.lucky,x.pick].every(v=>v===-1||I.includes(v));
   function valid(o){
     return !!o&&typeof o==="object"&&Number.isSafeInteger(o.day)&&o.day>=1&&o.day<10000000&&[0,1].includes(o.phase)&&[1,2].includes(o.n)&&
       four(o.p,v=>Number.isInteger(v)&&v>=0&&v<=100)&&
       (o.cores===undefined||(Array.isArray(o.cores)&&o.cores.length===2&&o.cores.every(i=>I.includes(i))&&o.cores[0]!==o.cores[1]))&&
-      (!("team" in o)||validTeam(o.team))&&(!("notes" in o)||four(o.notes,v=>line(v,60)))&&
+      (!("team" in o)||validTeam(o.team,o.forming===true))&&(!("notes" in o)||four(o.notes,v=>line(v,60)))&&
+      (o.forming===undefined||(o.forming===true&&o.team?.includes("")&&o.phase===0&&!o.match&&!o.lock))&&
       (!("ban" in o)||four(o.ban,v=>[0,1,2].includes(v)))&&(!("eve" in o)||(o.phase===1&&validEve(o.eve)))&&
       [o.talk,o.nextTalk].every(x=>Number.isInteger(x)&&x>=0&&x<=100)&&[o.k,o.nextK].every(x=>[1,2,3].includes(x))&&
       [o.g,o.w,o.need].every(v=>Number.isFinite(v)&&v>=0&&v<=1e6)&&["?","20","11","10","02","01","00"].includes(o.s)&&
