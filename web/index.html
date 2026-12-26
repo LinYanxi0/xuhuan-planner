@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0c1019">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<script defer src="engine.js"></script><script defer src="growth.js"></script><script defer src="data-ui.js"></script><script defer src="site.js"></script>
+<title>养成速查 · 虚环</title></head>
+<body data-page="guide">
+<header id="top"></header>
+<main>
+  <div class="hero">
+    <div class="orbit" aria-hidden="true" id="orbit"></div>
+    <div class="intro">
+      <div class="eyebrow">队伍培养手册 <i></i> QUICK GUIDE</div>
+      <h1>养成速查</h1>
+      <p>每轮养成两天、比赛一天，最多五轮。先核对直播要求，再安排训练和晚间活动。</p>
+      <a href="plan.html" class="btn primary" data-icon="calendar">进入实时排班</a>
+    </div>
+  </div>
+  <section class="guideblock thresholds">
+    <div class="sectiontitle"><h2>晨压与安全动作</h2><span class="meta">白天到 100 就会触发惩罚</span></div>
+    <div class="scalegrid">
+      <article class="safe"><div><strong>0 – 49</strong><span data-icon="stack"></span></div><b>可直播＋训练</b><small>两项合计增加 50</small></article>
+      <article class="cool"><div><strong>50 – 69</strong><span data-icon="gym"></span></div><b>训练或直播</b><small>二选一，也可休息</small></article>
+      <article class="amber"><div><strong>70 – 79</strong><span data-icon="live"></span></div><b>只直播或休息</b><small>单独训练会达到或超过 100</small></article>
+      <article class="hot"><div><strong>80 – 99</strong><span data-icon="moon"></span></div><b>安排休息</b><small>白天减 30，晚上仍可减压</small></article>
+    </div>
+  </section>
+  <section class="panel snapshot" id="snapshots"></section>
+  <section class="guideblock guidepair">
+    <div class="panel manual">
+      <div class="row topwrap"><h2 data-icon="cycle">双小播轮换</h2><div class="seg" id="gn" role="group" aria-label="示例阵容"></div></div>
+      <div class="row adjust"><label for="gt">每晚情绪管理减压</label><input id="gt" type="number" step="1" min="0" max="100" inputmode="numeric" required></div>
+      <div id="sumbase"></div>
+      <div id="routine"></div>
+      <div id="guideTip" class="tip"></div>
+      <p class="footnote">示例从零压力开局，每晚只做情绪管理，每场达标获胜减 10。实战按关卡轮数、当天专长要求和实际压力调整。</p>
+    </div>
+    <aside>
+      <section class="panel rules">
+        <h2 data-icon="moon">晚间活动</h2>
+        <dl>
+          <dt>先核对实际压力</dt><dd>确认白天后，输入事件结算后的压力。推荐会随之更新。</dd>
+          <dt>情绪管理与夜聊大会二选一</dt><dd>情绪管理给一人减压，默认 56，可按实测修改。夜聊大会全员减 10，结算后再填入随机额外减 15 的一人。</dd>
+          <dt>白天约会额外减 20</dt><dd>默认先减压再行动。晨压 60 的队员先约会降到 40，再直播加训练到 90。也可按实际改为行动后结算。</dd>
+        </dl>
+      </section>
+      <section class="panel rules">
+        <h2 data-icon="live">直播优先级</h2>
+        <div class="rank"><b>大播</b><em>›</em><b>中播</b><em>›</em>训练<em>›</em>小播</div>
+        <dl>
+          <dt>两次意志</dt><dd>优先给能同时训练的核心，约加 ⅔ 份意志。</dd>
+          <dt>意志＋感知</dt><dd>让核心上播，两项各加约 ⅓ 份。</dd>
+          <dt>没有意志</dt><dd>让压力合适的队员上场。每个参播者都拿全额加成。</dd>
+        </dl>
+      </section>
+      <section class="panel rules">
+        <h2 data-icon="spark">赛前检查</h2>
+        <dl>
+          <dt>粉丝与芯盒</dt><dd>首轮示例为 13,000 粉丝、芯盒 21 星、一人感知 E+。第二轮示例为 37,600 粉丝、芯盒 66 星、本关累计购买心得卡 3 次。第三轮为 68,300 粉丝、芯盒 93 星、当前持有 8 张心得卡。</dd>
+          <dt>感知</dt><dd>若要求一人达到 E+，多人感知不能相加代替。未提供对应数值时手填达标人数。也可切到全队总和或平均值。</dd>
+          <dt>比赛日</dt><dd>当天没有养成或晚间活动。三项达标且获胜才全员减 10。</dd>
+        </dl>
+      </section>
+    </aside>
+  </section>
+</main>
+<footer></footer><div id="toast" role="status"></div></body></html>

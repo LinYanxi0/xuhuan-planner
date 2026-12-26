@@ -1,0 +1,88 @@
+"use strict";
+const {test}=require("node:test");
+const assert=require("node:assert/strict");
+const E=require("../web/growth.js");
+const Share=require("../web/transfer.js");
+const Programs=require("../web/catalog.js");
+
+test("四个单核位置及双核切换均会影响实际收益",()=>{
+  for(const i of E.I){
+    const o=E.initial();o.n=1;E.setLeader(o,0,i);
+    const a=E.plan(o)[0];
+    assert.equal(a.L,1<<i);
+    assert.equal(E.actions(a,o)[i],5);
+    assert.equal(E.calc(o,a).will,66);
+    o.n=2;E.setLeader(o,1,(i+2)%4);
+    const p=E.plan(o);
+    assert.deepEqual(E.leaders(o),[i,(i+2)%4]);
+    assert.equal(E.calc(o,p[0]).will,132);
+    assert.equal(p[1].L,1<<((i+2)%4));
+  }
+});
+test("压力达到 100 前阻止排班，约会提前减压只结算一次",()=>{
+  for(const v of [0,10,39,49,50,60,69,70,80,99]){
+    const o=E.initial();o.date=true;o.before=true;o.pick=0;o.p[0]=v;o.pins[0]=5;
+    const a=E.plan(o);
+    if(v>=70){assert.equal(a,null);continue}
+    const day=Math.max(0,v-20)+50;
+    assert.equal(a[0].day[0],day);
+    const l=E.lock(o,a);assert.equal(E.plan(l)[0].actual[0],day);
+    o.before=false;
+    if(v>=50)assert.equal(E.plan(o),null);
+  }
+});
+test("专长只按参播者相加，团队奖励一次，主持人另拿额外加成",()=>{
+  const o=E.initial();o.sim.shows=[E.card(2)];o.sim.limit=1;
+  assert.equal(E.plan(o),null);
+  o.sim.limit=2;o.sim.shows[0].host=2;
+  const z=E.plan(o)[0],r=E.calc(o,z);
+  assert.equal(z.anchor,2);assert.equal(r.rows[2].live[2],57);
+  assert.equal(r.rows.filter(v=>v.live[2]===23).length,1);
+  assert.equal(r.fans,6076);assert.equal(r.pts,198);
+  assert.equal(Programs.presets.filter(c=>c.title==="外卖判官").length,2);
+});
+test("手动指定、额外属性、位置和主持人随角色移动",()=>{
+  const o=E.initial();o.sim.shows=[E.card(1)];o.sim.shows[0].host=0;
+  o.daily=E.blankDay();o.daily[0]=[4,0,-1];o.pins[0]=5;o.p[0]=25;
+  E.remap(o,[1,2,3,0]);
+  assert.deepEqual(o.cores,[3,0]);assert.equal(o.pins[3],5);assert.equal(o.p[3],25);
+  assert.equal(o.sim.shows[0].host,3);
+  const z=E.plan(o)[0];assert.deepEqual(E.calc(o,z).rows[3].delta,[70,87,21]);
+});
+test("事件实压、夜聊大会与次日属性结算",()=>{
+  const o=E.initial();o.sim.people[0].v=[100,120,130];
+  o.daily=E.blankDay();o.daily[0]=[5,-5,12];
+  const l=E.lock(o,E.plan(o));l.eve.actual=[75,42,37,5];l.eve.mode=1;
+  assert.throws(()=>E.advance(l,E.plan(l)[0]));
+  l.eve.lucky=1;
+  const next=E.advance(l,E.plan(l)[0]);
+  assert.deepEqual(next.p,[65,17,27,0]);
+  assert.deepEqual(next.sim.people[0].v,[171,139,164]);
+  assert.equal(next.daily,undefined);assert(E.valid(next));
+});
+test("1 到 5 轮会正常结束，跨轮保留持有量及购买次数",()=>{
+  for(let r=1;r<=5;r++){
+    let o=E.initial();o.sim.rounds=r;o.sim.owned=7;o.sim.purchases=3;
+    for(let d=1;d<=2*r;d++){
+      const l=E.lock(o,E.plan(o));if(!(d%2))l.match=true;
+      const z=E.plan(l)[0];assert(Math.max(...z.day)<100);
+      o=E.advance(l,z,true);assert(E.valid(o));assert.equal(o.sim.purchases,3);assert.equal(o.sim.owned,7);
+      if(d===2&&r>1)assert.equal(o.sim.goal.type,"cards");
+      if(d===4&&r>2)assert.equal(o.sim.goal.type,"owned");
+    }
+    assert(o.complete);assert.equal(o.day,2*r);
+  }
+});
+test("跨设备进度默认去除自由文本，手动选名也不包含备注和历史",()=>{
+  const o=E.initial();o.notes[1]="SYNTHETIC_PRIVATE_NOTE";o.team[3]="测试昵称";
+  o.sim.shows=[{...E.card(1),title:"测试自定义场次"}];o.sim.last=[E.card(2)];o.unused="SYNTHETIC_EXTRA";
+  const stage=E.lock(o,E.plan(o));stage.eve.actual[0]=42;
+  for(const custom of [false,true]){
+    const p=Share.decode(Share.encode(stage,E,custom),E),text=JSON.stringify(p);
+    assert(!text.includes("SYNTHETIC"));assert.equal(p.sim.last.length,0);
+    assert.equal(p.eve.actual[0],42);assert(E.plan(p));
+    assert.equal(text.includes("测试昵称"),custom);assert.equal(text.includes("测试自定义场次"),custom);
+  }
+  assert.throws(()=>Share.decode("not a valid progress code",E));
+  assert.throws(()=>Share.decode("x".repeat(50000),E));
+});

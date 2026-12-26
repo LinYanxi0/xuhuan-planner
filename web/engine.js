@@ -1,0 +1,284 @@
+"use strict";
+const Engine=(()=>{
+  const letters="ABCD",bits=[1,2,4,8],I=[0,1,2,3],num=Array.from({length:16},(_,x)=>bits.filter(b=>b&x).length);
+  const roster=["星瞳","永雏塔菲","七海","恬豆发芽了","白神遥","东爱璃","Lulu","扇宝","宣小纸不怕火","雪糕","伊万酱哒油","早稻叽","折原露露"];
+  const team=o=>o?.team||roster.slice(0,4);
+  const tag=(x,o)=>I.filter(i=>bits[i]&x).map(i=>team(o)[i]).join("、")||"—";
+  const zeros=()=>[0,0,0,0];
+  const banned=ban=>I.reduce((mask,i)=>mask|(ban?.[i]>0?bits[i]:0),0);
+  // Keep role order separate from the roster's physical order. The second selection
+  // is remembered even in single-core mode so toggling back is reversible.
+  const leaders=o=>(o?.cores||[0,1]).slice(0,typeof o==="number"?o:o.n);
+  const core=o=>typeof o==="number"?(o===1?1:3):leaders(o).reduce((m,i)=>m|bits[i],0);
+  const isCore=(o,i)=>!!(core(o)&bits[i]);
+  function setLeader(o,slot,i){
+    if(o.phase||!I.includes(i)||slot<0||slot>=o.n)return;
+    const picks=[...(o.cores||[0,1])],j=picks.indexOf(i);
+    if(j>=0)picks[j]=picks[slot];
+    picks[slot]=i;o.cores=picks;o.lock=null;
+  }
+  function remap(o,order){
+    if(o.phase||order.length!==4||new Set(order).size!==4||!order.every(i=>I.includes(i)))return false;
+    const at=i=>I.includes(i)?order.indexOf(i):i,move=a=>order.map(i=>a[i]);
+    for(const key of ["team","notes","p","pins","ban","daily"])if(o[key])o[key]=move(o[key]);
+    o.cores=(o.cores||[0,1]).map(at);
+    if(o.pick!==undefined)o.pick=at(o.pick);
+    if(o.sim){
+      o.sim.people=move(o.sim.people);
+      for(const show of [...o.sim.shows,...o.sim.last])show.host=at(show.host);
+    }
+    o.lock=null;delete o.preview;return true;
+  }
+  const masks=[0,1,2,3].map(k=>num.map((v,i)=>v===k?i:-1).filter(i=>i>=0));
+  const allowed=(p,k)=>Math.min(k,p.filter(x=>x+20<100).length);
+  const automatic=()=>[-1,-1,-1,-1];
+  const initial=()=>({day:1,n:2,p:zeros(),k:1,s:"?",w:0,g:0,need:0,talk:56,nextTalk:56,nextK:1,phase:0,lock:null,pins:automatic(),team:team(),notes:["","","",""],ban:zeros()});
+  // -1 is automatic. A manual action uses bit 2 for streaming and the two low bits for training.
+  const labels=["休息","意志训练","感知训练","逻辑训练","只直播","直播＋意志","直播＋感知","直播＋逻辑"];
+  const pressure=(p,v)=>v===0?Math.max(0,p-30):p+(v&4?20:0)+(v&3?30:0);
+  function rules(o){
+    const pins=o.pins||automatic();
+    let fixed=0,live=0,training=0,unsafe=0,available=0;
+    for(const i of I){
+      const v=pins[i],b=bits[i];
+      if(v<0){if(o.p[i]+20<100)available++;continue}
+      fixed|=b;
+      if(v&4)live|=b;
+      if(v&3)training|=b;
+      if(pressure(o.p[i],v)>=100)unsafe|=b;
+    }
+    const limit=o.sim?.shows?.length?o.sim.limit:o.k;
+    const size=Math.min(limit,num[live]+available);
+    let why="";
+    if(unsafe)why=tag(unsafe,o)+" 白天压力会达到或超过 100，请减轻安排。晚间减压不能提前抵扣。";
+    else if(training&banned(o.ban))why=tag(training&banned(o.ban),o)+" 仍在禁训期，请取消训练。";
+    else if(num[live]>limit)why=tag(live,o)+" 都指定了直播，超过今天的 "+limit+" 个名额。请调整参播者或直播规模。";
+    else if(!size&&allowed(o.p,o.k)>0)why="今天还缺一场直播。请指定一名晨压低于 80 的队员参播，或将其恢复为自动。";
+    return {fixed,live,training,unsafe,size,why};
+  }
+  function actions(z,n,pins){
+    return I.map(i=>{
+      if(pins&&pins[i]>=0)return pins[i];
+      const b=bits[i];
+      return (z.L&b?4:0)+(z.T&b?((core(n)&b)&&!(z.flip&b)?1:2):0);
+    });
+  }
+  function aligns(z,n,pins){
+    if(!pins)return true;
+    const base=actions(z,n);
+    return pins.every((v,i)=>v<0||(v===base[i]&&!(z.flip&bits[i])));
+  }
+  function calendar(d){return {r:Math.ceil(d/2),j:d%2?1:2,day:d+Math.floor((d-1)/2)}}
+  function daytime(p,l,t){
+    const x=p.map((v,i)=>(bits[i]&(l|t))?v+(bits[i]&l?20:0)+(bits[i]&t?30:0):Math.max(0,v-30));
+    return Math.max(...x)<100?x:null;
+  }
+  function chat(pre,h,amount){return pre.map((v,i)=>i===h?Math.max(0,v-amount):v)}
+  function act(p,L,T,h,amount,flip=0){
+    const day=daytime(p,L,T);
+    if(!day)return null;
+    return {L,T,h,day,end:chat(day,h,amount),flip};
+  }
+  function gain(z,n,f){
+    const C=core(typeof n==="number"&&f.cores?{n,cores:f.cores}:n),wi=num[C&z.T],alt=num[z.flip||0],lb=num[z.L];
+    let w=0,g=0;
+    if(lb===f.k){
+      if(lb===1&&f.s!=="?"){w=+f.s[0]/3;g=+f.s[1]/3}
+      if(lb>1){w=f.w;g=f.g}
+    }
+    let will=wi-.75*alt,per=num[z.T]-.75*(wi-alt);
+    if(f.pins)for(const i of I){
+      const code=f.pins[i],b=bits[i];
+      if(code<0||!(code&3))continue;
+      if(C&b){
+        if((code&3)!==1)will-=.75;
+        if((code&3)===2)per+=.75;
+      }else if((code&3)!==2)per-=.75;
+    }
+    return [will+num[C&z.L]*w,per+lb*g];
+  }
+  const after=(p,won)=>p.map(v=>Math.max(0,v-(won?10:0)));
+  const cmp=(a,b)=>{if(!b)return true;for(let i=0;i<a.length;i++)if(Math.abs(a[i]-b[i])>1e-7)return a[i]>b[i];return false};
+  const equal=(a,b)=>a.every((v,i)=>v===b[i]);
+  // Small stream templates. For other starting states or requested gains, enumerate the remaining days.
+  function pair(n,p,t,u){
+    if(n===1&&p[0]<=40){
+      const train=bits.reduce((m,b,i)=>m|(p[i]<=30?b:0),1);
+      const a=act(p,1,train,0,t);
+      const b=act(a.end,1,15,0,u);
+      if(!b)return null;
+      const h=[1,2,3].reduce((a,i)=>b.day[a]<b.day[i]?i:a);
+      return [a,b.day[0]===50&&b.day[h]>=60?act(a.end,1,15,h,u):b];
+    }
+    let moves;
+    if(n===2){
+      const key=p.join(",");
+      if(key==="0,0,0,0")moves=[[1,15,0],[2,15,1]];
+      else if(t===60&&u===60&&key==="20,10,50,50")moves=[[1,11,0],[4,7,1]];
+      else if(t===60&&u===60&&key==="30,0,60,40")moves=[[2,7,0],[8,11,1]];
+      else if(t===50&&u===50&&["20,20,50,50","20,20,30,60","20,20,40,70","20,20,20,80"].includes(key))
+        moves=[[4,p[2]<=30?7:3,0],[8,p[3]<=70?11:3,1]];
+    }
+    if(!moves)return null;
+    const a=act(p,...moves[0],t),b=a&&act(a.end,...moves[1],u);
+    return b?[a,b]:null;
+  }
+  function fixedDays(o){
+    const {n,p,talk:t,nextTalk:u,s}=o;
+    const order=[...leaders(o),...I.filter(i=>!isCore(o,i))],v=order.map(i=>p[i]);
+    const days=pair(n,v,t,u);
+    if(!days)return null;
+    if(n===2&&t===60&&u===60&&v.join(",")==="30,0,60,40"&&s[0]==="0"){
+      days[0]=act(v,8,15,0,t);days[1]=act(days[0].end,2,3,1,u);
+    }
+    const remask=m=>order.reduce((a,i,j)=>a|((m&bits[j])?bits[i]:0),0);
+    return days.map(z=>({...z,L:remask(z.L),T:remask(z.T),flip:remask(z.flip),h:order[z.h],
+       day:I.map(i=>z.day[order.indexOf(i)]),end:I.map(i=>z.end[order.indexOf(i)])}));
+  }
+  function sample(n,t,count=4,cores=[0,1]){
+    const out=[];let p=[0,0,0,0];
+    for(let i=1;i<=count;i++){
+      const days=plan({...initial(),day:i*2-1,p,n,talk:t,nextTalk:t,cores});
+      out.push({i,p,days});
+      p=after(days[1].end,true);
+    }
+    return out;
+  }
+  function enumerate(p,k,amount,n,f,cb,constraints){
+    const bound=constraints?.fixed||0,sz=constraints?.size??allowed(p,k),skip=banned(f.ban);
+    for(const L of masks[sz])for(let T=15;T>=0;T--){
+      if((T&skip)||(bound&&((L&bound)!==constraints.live||(T&bound)!==constraints.training)))continue;
+      const day=daytime(p,L,T);
+      if(!day)continue;
+      const [aw,ag]=gain({L,T},n,f),ct=num[T&core(n)&~bound],peak=Math.max(...day);
+      for(let h=0;h<4;h++){
+        if(!day[h]&&peak>0)continue;
+        cb({L,T,h,day,end:chat(day,h,amount),flip:0,aw,ag,ct,peak});
+      }
+    }
+  }
+  function plan(o){
+    const {n,p,k,s,talk:t,nextTalk:u,nextK:k2,need}=o,first=o.day%2, nf={k:k2,s:"?",g:0,w:0,cores:o.cores,ban:o.ban?.map(v=>Math.max(0,v-1))};
+    const constraints=rules(o);
+    if(constraints.why)return null;
+    if(o.phase===1||(!first&&o.lock&&aligns(o.lock,o,o.pins))){
+      const m=o.lock;
+      if(m){
+        const z=act(p,m.L,m.T,m.h,t,m.flip);
+        if(z&&!(z.T&banned(o.ban)))return [o.phase===1?resolveNight(o,z):z];
+      }
+    }
+    if(first&&k===1&&k2===1&&!banned(o.ban)){
+      const fixed=fixedDays(o);
+      if(fixed){
+        if(aligns(fixed[0],o,o.pins)&&gain(fixed[0],o,o)[1]+gain(fixed[1],o,nf)[1]+1e-7>=need
+          && (s==="?"||s[0]==="0"||(fixed[0].L&core(o))))return fixed;
+      }
+    }
+    let best=null,score=null;
+    function consider(a,b){
+      const end=(b||a).end;
+      const w=a.aw+(b?b.aw:0),g=a.ag+(b?b.ag:0),ci=a.ct+(b?b.ct:0);
+      const cost=Math.min(ci,Math.max(0,Math.ceil((need-g-1e-7)/.75)));
+      const reserve=allowed(end,3),min=Math.min(...end);
+      const load=end[0]+end[1]+end[2]+end[3],sq=end[0]**2+end[1]**2+end[2]**2+end[3]**2;
+      const q=[b?num[b.L]:0,Math.min(need,g+.75*cost),+(reserve>=1),w-.75*cost,
+        reserve,+(min<=40),num[a.T]+(b?num[b.T]:0),ci-cost,-load,-sq,-Math.max(a.peak,b?b.peak:0),a.aw,num[a.T],-a.peak];
+      if(!cmp(q,score))return;
+      score=q;
+      best=(b?[a,b]:[a]).map(z=>({...z}));
+      let left=cost;
+      for(let j=best.length-1;j>=0;j--)for(const i of leaders(o).reverse())if(left&&best[j].T&bits[i]&&(j!==0||!(constraints.fixed&bits[i]))){
+        best[j].flip|=bits[i];left--;
+      }
+    }
+    enumerate(p,k,t,o,o,a=>{
+      if(first)enumerate(a.end,k2,u,o,nf,b=>consider(a,b));
+      else consider(a,null);
+    },constraints);
+    return best;
+  }
+  function compact(z){return {L:z.L,T:z.T,h:z.h,flip:z.flip||0}}
+  function evening(o){
+    if(o.eve)return o.eve;
+    const m=o.lock;
+    return {actual:daytime(o.p,m.L,m.T),mode:0,target:o.lockedH!==undefined&&m.h!==o.lockedH?m.h:-1,lucky:-1,date:false,pick:-1};
+  }
+  function lock(o,arr){
+    const x={...o,phase:1,lock:compact(arr[0]),preview:arr[1]?compact(arr[1]):null,lockedTalk:o.talk,lockedH:arr[0].h};
+    delete x.eve;x.eve=evening(x);return x;
+  }
+  // A group event is evaluated without the unknown bonus until the player reports the recipient.
+  function settle(actual,amount,mode,target,lucky,date){
+    return actual.map((v,i)=>Math.max(0,v-(mode===1?10+(i===lucky?15:0):(target===i?amount:0))-(i===date?20:0)));
+  }
+  function nextBan(o,actual){
+    const gap=o.day%2?1:2;
+    return I.map(i=>actual[i]>=100?3-gap:Math.max(0,(o.ban?.[i]||0)-gap));
+  }
+  function resolveNight(o,z){
+    const adjusted=I.includes(o.dated)&&!o.before?chat(z.day,o.dated,20):z.day;
+    const e=evening(o),actual=e.actual,ban=nextBan(o,actual),unchanged=equal(actual,adjusted)&&o.talk===o.lockedTalk&&!e.date;
+    const rank=(end,h)=>{
+      const eligible=i=>!ban[i]&&end[i]<70;
+      const trainable=I.filter(eligible).length,dual=I.filter(i=>!ban[i]&&end[i]<50).length;
+      const slots=allowed(end,o.day%2?o.nextK:1),coreFree=leaders(o).filter(eligible).length;
+      const sum=end.reduce((x,y)=>x+y,0),sq=end.reduce((x,y)=>x+y*y,0);
+      return [slots,coreFree,trainable-Math.max(0,slots-dual-I.filter(i=>end[i]<80&&!eligible(i)).length),
+        -Math.max(...end),-sum,-sq,-leaders(o).reduce((a,i)=>a+end[i],0),+(h===o.lock.h)];
+    };
+    function best(mode,target=-1,pick=-1,lucky=-1){
+      let result;
+      for(const h of (mode?[-1]:target>=0?[target]:I))for(const d of (!e.date?[-1]:pick>=0?[pick]:I)){
+        const end=settle(actual,o.talk,mode,h,lucky,d),score=rank(end,h);
+        if(!result||cmp(score,result.score))result={h,d,end,score};
+      }
+      return result;
+    }
+    const rec=best(0,-1,e.pick),group=best(1,-1,e.pick);
+    const normal=unchanged?best(0,o.lock.h):rec;
+    const applied=e.mode===1?best(1,-1,e.pick,e.lucky):best(0,e.target<0?normal.h:e.target,e.pick);
+    const dateAuto=best(e.mode,applied.h,-1,e.lucky).d;
+    const pending=e.mode===1&&e.lucky===-1;
+    const possibilities=I.map(i=>settle(actual,o.talk,1,-1,i,applied.d));
+    return {...z,adjusted,actual,h:applied.h,end:applied.end,dateTarget:applied.d,dateAuto,pending,possibilities,
+      advice:{normal,group,bestMode:cmp(group.score,normal.score)?1:0},ban,
+      same:unchanged&&e.mode===0&&applied.h===o.lock.h};
+  }
+  function forecast(o,z,won=false){
+    const j=o.day%2;
+    const next={...initial(),day:o.day+1,n:o.n,p:after(z.end,!j&&won),team:team(o).slice(),notes:o.notes?.slice()||["","","",""],ban:z.ban||nextBan(o,z.day),talk:o.talk,nextTalk:o.talk};
+    next.cores=[...(o.cores||[0,1])];
+    if(j){
+      next.need=Math.max(0,Math.round((o.need-gain(z,o,o)[1])*1e8)/1e8);
+      next.talk=o.nextTalk;next.nextTalk=o.nextTalk;next.k=o.nextK;
+      if(o.preview&&z.same!==false&&o.lockedTalk===o.talk&&o.lockedH===z.h)next.lock=o.preview;
+    }
+    return next;
+  }
+  function advance(o,z,won=false){
+    if(z.pending)throw Error("请先填入夜聊大会额外减压的队员");
+    return forecast(o,z,won);
+  }
+  const clean=x=>Math.round(x*1000)/1000;
+  const ready=z=>z&&[z.L,z.T,z.flip].every(v=>Number.isInteger(v)&&v>=0&&v<=15)&&I.includes(z.h)&&(z.flip&z.T)===z.flip;
+  const four=(a,check)=>Array.isArray(a)&&a.length===4&&a.every(check);
+  const line=(v,len)=>typeof v==="string"&&v.length<=len&&!/[\u0000-\u001F\u007F]/.test(v);
+  const validTeam=x=>four(x,v=>line(v,20)&&v.trim().length>0)&&new Set(x.map(v=>v.trim())).size===4;
+  const validEve=x=>x&&four(x.actual,v=>Number.isInteger(v)&&v>=0&&v<=100)&&[0,1].includes(x.mode)&&typeof x.date==="boolean"&&[x.target,x.lucky,x.pick].every(v=>v===-1||I.includes(v));
+  function valid(o){
+    return !!o&&typeof o==="object"&&Number.isSafeInteger(o.day)&&o.day>=1&&o.day<10000000&&[0,1].includes(o.phase)&&[1,2].includes(o.n)&&
+      four(o.p,v=>Number.isInteger(v)&&v>=0&&v<=100)&&
+      (o.cores===undefined||(Array.isArray(o.cores)&&o.cores.length===2&&o.cores.every(i=>I.includes(i))&&o.cores[0]!==o.cores[1]))&&
+      (!("team" in o)||validTeam(o.team))&&(!("notes" in o)||four(o.notes,v=>line(v,60)))&&
+      (!("ban" in o)||four(o.ban,v=>[0,1,2].includes(v)))&&(!("eve" in o)||(o.phase===1&&validEve(o.eve)))&&
+      [o.talk,o.nextTalk].every(x=>Number.isInteger(x)&&x>=0&&x<=100)&&[o.k,o.nextK].every(x=>[1,2,3].includes(x))&&
+      [o.g,o.w,o.need].every(v=>Number.isFinite(v)&&v>=0&&v<=1e6)&&["?","20","11","10","02","01","00"].includes(o.s)&&
+      (o.pins==null||(Array.isArray(o.pins)&&o.pins.length===4&&o.pins.every(x=>Number.isInteger(x)&&x>=-1&&x<=7)))&&
+      (!o.phase||!!o.lock)&&(!o.lock||(ready(o.lock)&&(o.sim?.shows?.length?num[o.lock.L]<=rules(o).size:num[o.lock.L]===(o.phase?rules(o).size:allowed(o.p,o.k)))&&!!daytime(o.p,o.lock.L,o.lock.T)))&&
+      (!o.phase||(!rules(o).why&&(o.lock.L&rules(o).fixed)===rules(o).live&&(o.lock.T&rules(o).fixed)===rules(o).training&&!(o.lock.flip&rules(o).fixed)))&&
+      (!o.preview||ready(o.preview));
+  }
+  return {letters,bits,I,core,leaders,isCore,setLeader,remap,num,allowed,tag,act,calendar,chat,initial,advance,gain,plan,after,compact,lock,valid,clean,sample,pair,automatic,actions,rules,labels,pressure,roster,team,validTeam,evening,settle,forecast};
+})();
+if(typeof module!=="undefined")module.exports=Engine;

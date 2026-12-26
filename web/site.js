@@ -1,0 +1,536 @@
+"use strict";
+(()=>{
+const E=Growth,$=id=>document.getElementById(id),page=document.body.dataset.page;
+const icons={
+ edit:'<path d="M15.2 5.1 19 9m-15.7 12 4.9-1.3L21 6.9a2 2 0 0 0 0-2.8L19.9 3a2 2 0 0 0-2.8 0L4.3 15.8z"/>',
+ book:'<path d="M3 4.5Q8 3 12 6q4-3 9-1.5V20q-5-1.5-9 1-4-2.5-9-1zM12 6v15"/>',
+ calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4m8-4v4M3 10h18m-13 5h2m4 0h2m-8 3h2"/>',
+ copy:'<rect x="8" y="8" width="13" height="13" rx="3"/><path d="M4 16H3V6q0-3 3-3h10v2"/>',
+ stack:'<path d="m12 3 10 5-10 5L2 8zm-10 9 10 5 10-5M2 16l10 5 10-5"/>',
+ live:'<circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M7.5 7.5a6.3 6.3 0 0 0 0 9m9 0a6.3 6.3 0 0 0 0-9M4.5 4.5a10.6 10.6 0 0 0 0 15m15 0a10.6 10.6 0 0 0 0-15"/>',
+ gym:'<g transform="rotate(-40 12 12)"><path d="M7 10h10v4H7zM3 6h4v12H3zm14 0h4v12h-4zM1 10v4m22-4v4"/></g>',
+ moon:'<path d="M21 14A9 9 0 1 1 10 3a8.7 8.7 0 0 0 11 11Z"/><path d="M17 3v6m-3-3h6"/>',
+ cycle:'<path d="M4 10a8 8 0 0 1 14-4l2 3m0-5v5h-5m5 5A8 8 0 0 1 6 18l-2-3m0 5v-5h5"/>',
+ spark:'<path d="M9 4c0 5-3 8-7 8 4 0 7 3 7 8 0-5 3-8 7-8-4 0-7-3-7-8Zm9-2v6m-3-3h6m-2 10v5m-2.5-2.5h5"/>',
+ reset:'<path d="M4 10a8.5 8.5 0 1 1 .6 6M4 4v6h6"/>',
+ undo:'<path d="m9 4-5 5 5 5M5 9h9c8 0 8 11 0 11H9"/>',
+ group:'<circle cx="9" cy="7" r="4"/><path d="M2 21v-2a7 6 0 0 1 14 0v2m0-18a4 4 0 0 1 0 8m2 3q4 1 4 7"/>',
+ shield:'<path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6zM8 12l3 3 5-6"/>'
+};
+const icon=name=>`<svg class="ico" aria-hidden="true" viewBox="0 0 24 24">${icons[name]}</svg>`;
+const nav=(key,title,i)=>`<a href="${key==="guide"?"index.html":"plan.html"}" ${key===page?'aria-current="page"':''}>${icon(i)}${title}</a>`;
+$("top").innerHTML=`<div class="topinner"><a class="brand" href="index.html"><img src="logo.svg" alt=""><strong>虚环</strong><span>养成助手</span></a>
+<nav aria-label="主导航">${nav("guide","养成速查","book")}${nav("plan","实时排班","calendar")}</nav>
+${page==="plan"?'<button type="button" id="share" class="btn soft end">'+icon("copy")+'进度与隐私</button>':'<a class="end ghost btn" href="plan.html" id="resume"></a>'}</div>`;
+document.querySelectorAll("[data-icon]").forEach(q=>q.insertAdjacentHTML("afterbegin",icon(q.dataset.icon)));
+document.querySelector("footer").innerHTML=page==="plan"?'<span id="disk">v1.0.0 · 进度保存在当前浏览器。用「进度与隐私」转移或清除。</span><a href="index.html">查看速查</a>':'<span>虚环 · 非官方养成工具　v1.0.0</span><a href="plan.html">进入实时排班</a>';
+const key="xh.plan.v2",prefs="xh.guide.v1",names=["无","小播","中播","大播"],C=[[1,"单核"],[2,"双核"]],T=[[50,"−50"],[60,"−60"]],K=[[1,"小播"],[2,"中播"],[3,"大播"]];
+const esc=v=>String(v).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
+let teamNames=E.examples.slice();
+const num=i=>teamNames[i],raw=p=>p.join(" / "),who=x=>E.tag(x,{team:teamNames});
+const read=k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}};
+const write=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}};
+function group(id,opts,click){
+  const box=$(id);
+  box.innerHTML=opts.map(([v,s])=>`<button type="button" value="${v}" aria-pressed="false">${esc(s)}</button>`).join("");
+  box.querySelectorAll("button").forEach(b=>b.onclick=()=>click(+b.value));
+}
+const select=(id,value,disabled=false)=>$(id).querySelectorAll("button").forEach(b=>{b.setAttribute("aria-pressed",String(+b.value===value));b.disabled=disabled});
+let timer;
+function note(s){$("toast").textContent=s;clearTimeout(timer);timer=setTimeout(()=>$("toast").textContent="",3600)}
+const storage=read(key);
+if(E.valid(storage?.state))teamNames=E.team(storage.state);
+if(page==="guide"){
+  reference(esc);const r=read(prefs);
+  let n=E.valid(storage?.state)?storage.state.n:r?.n===1?1:2,t=E.valid(storage?.state)?storage.state.talk:(Number.isInteger(r?.amount)&&r.amount>=0&&r.amount<=100?r.amount:56);
+  const resume=()=>{const stored=read(key);$("resume").textContent=E.valid(stored?.state)?`继续第 ${stored.state.day} 养成日`:"打开排班"};
+  resume();window.addEventListener("pageshow",resume);
+  function art(){
+    const paths=Array.from({length:50},(_,i)=>`<ellipse rx="${172+i*.86}" ry="${52+i*.96}" transform="rotate(${-25+i*.26})" opacity="${.1+.10*Math.sin(i/15)}" stroke="url(#sweep)" stroke-width="1.3"/>`).join("");
+    const ticks=Array.from({length:90},(_,i)=>`<path transform="rotate(${i*4})" d="M0 -166v${i%5?3:8}" stroke="#9bc4ff" opacity=".45"/>`).join("");
+    $("orbit").innerHTML=`<svg viewBox="0 0 700 300" preserveAspectRatio="xMidYMid slice" fill="none">
+    <defs><linearGradient id="sweep" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#5677ec"/><stop offset=".48" stop-color="#8c7fff"/><stop offset=".8" stop-color="#65ffce"/><stop offset="1" stop-color="#0cbcbc"/></linearGradient>
+    <radialGradient id="bloom"><stop stop-color="#3a97cb" stop-opacity=".44"/><stop offset=".7" stop-color="#084c75" stop-opacity=".22"/><stop offset="1" stop-color="#1e374a" stop-opacity="0"/></radialGradient>
+    <radialGradient id="orb" cx="35%" cy="12%" r="90%"><stop stop-color="#eafffe"/><stop offset=".14" stop-color="#72e7ee"/><stop offset=".47" stop-color="#3b74df"/><stop offset=".78" stop-color="#32386c"/><stop offset="1" stop-color="#15162f"/></radialGradient>
+    <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#a5d3ff" opacity=".20"/></pattern>
+    <filter id="glow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="5"/></filter>
+    </defs><path d="M0 0H700V300H0z" fill="url(#dots)"/><g transform="translate(441 155)">
+    <circle r="300" fill="url(#bloom)"/><circle r="204" stroke="#5589b6" opacity=".25"/><circle r="184" stroke="#77c9de" opacity=".24" stroke-dasharray="2 9"/>
+    ${ticks}<circle r="128" stroke="#6ba7d3" opacity=".43"/><circle r="122" stroke="#53d2bd" stroke-width="4" stroke-dasharray="92 181 73 460" opacity=".75"/>
+    <g transform="rotate(-23)"><ellipse rx="286" ry="75" stroke="#92b0e3" stroke-dasharray="4 7" opacity=".45"/><ellipse rx="265" ry="67" stroke="url(#sweep)" stroke-width="1.5"/></g>
+    ${paths}<circle r="84" fill="#6897ff" opacity=".13" filter="url(#glow)"/><circle r="77" stroke="#b2ffed" stroke-width="1.5" fill="url(#orb)"/>
+    <g transform="rotate(-23)"><path d="M-223 0A223 74 0 0 0 223 0" stroke="url(#sweep)" stroke-width="13" opacity=".5" filter="url(#glow)"/><path d="M-223 0A223 74 0 0 0 223 0" stroke="url(#sweep)" stroke-width="5"/><path d="M-198 0A198 59 0 0 0 198 0" stroke="#dcffff" opacity=".92" stroke-width="1.6"/><path d="M-260 0A260 42 0 0 0 260 0" stroke="#8fffea" opacity=".68" stroke-width="1.2"/></g>
+    ${[[-188,97,"#99f4e4"],[180,-82,"#aab5ff"],[85,95,"#7ce5ce"],[-107,-68,"#bc9cff"]].map(([x,y,f])=>`<g transform="translate(${x} ${y})"><circle r="7" fill="${f}" filter="url(#glow)"/><circle r="4.5" fill="${f}"/><circle r="10" stroke="${f}" opacity=".6"/></g>`).join("")}
+    <path d="M137-99v35m-17-17h34m-294 138h16m-8-8v16M-202-69v14m-7-7h14" stroke="#cefff8" opacity=".9"/></g></svg>`;
+  }
+  function guide(){
+    select("gn",n);write(prefs,{n,amount:t});
+    const previous=read(key)?.state,cores=E.valid(previous)?(previous.cores||[0,1]):[0,1];
+    const mask=E.core({n,cores}),items=E.sample(n,t,Math.min(5,previous?.sim?.rounds||5),cores);
+    const will=items.flatMap(v=>v.days).reduce((s,z)=>s+E.num[z.T&mask],0),per=items.flatMap(v=>v.days).reduce((s,z)=>s+E.num[z.T&~mask],0);
+    $("sumbase").innerHTML=`<strong>${items.length} 轮示例 · 共 ${will} 次意志、${per} 次感知</strong><br>${esc(who(mask))} 练意志，${esc(who(15&~mask))} 练感知。首轮两天全员都练。`;
+
+    const cols=["养成日","直播","意志","感知","休息","情绪管理"];
+    const byMask=m=>E.I.filter(i=>m&E.bits[i]).map(i=>esc(num(i))).join("<br>")||"—";
+    $("routine").innerHTML='<div class="rrow header">'+cols.map(v=>"<span>"+v+"</span>").join("")+"</div>"+
+      items.map(({i,days})=>days.map((z,j)=>`<div class="rrow ${j?"":"first"}">`+
+      ["第 "+(2*i+j-1)+" 天",byMask(z.L),byMask(z.T&mask),byMask(z.T&~mask),byMask(15&~(z.L|z.T)),esc(num(z.h))].map((v,l)=>`<span data-col="${cols[l]}" class="${l===0?"topic":l===1?"l":""}">${v}</span>`).join("")+"</div>").join("")).join("");
+    $("guideTip").textContent="表中只列养成日。每两个养成日之后，下一个白天单独比赛。最后一轮无需给后续留压力，实时排班会结合具体门槛调整。";
+  }
+  art();group("gn",C,v=>{n=v;guide()});$("gt").value=t;$("gt").oninput=()=>{if($("gt").validity.valid){t=+$("gt").value;guide()}};guide();
+  window.addEventListener("pageshow",()=>{const cur=read(key)?.state;if(E.valid(cur)){teamNames=E.team(cur);n=cur.n;guide()}});
+  return;
+}
+let state=E.valid(storage?.state)?storage.state:E.initial(),past=Array.isArray(storage?.past)?storage.past.filter(E.valid).slice(-30):[],days;
+function loadProgress(raw){
+  const value=Transfer.decode(raw,E);
+  if(JSON.stringify(state)!==JSON.stringify(value))push();
+  state=value;
+  note("进度已载入 · 第 "+value.day+" 养成日");
+}
+function restoreLink(){
+  if(!location.hash.startsWith("#p="))return;
+  const h=location.hash;
+  try{history.replaceState(null,"",location.pathname+location.search)}catch{}
+  try{loadProgress(h)}catch{note("进度不完整，已保留本机进度")}
+}
+function save(){
+  past=past.slice(-30);
+  if(!write(key,{state,past}))$("disk").textContent="浏览器未能保存。可复制进度链接继续使用。";
+}
+function push(){past.push(JSON.parse(JSON.stringify(state)))}
+function modal(title,msg,ok,callback,url){
+  $("mtitle").textContent=title;$("mtext").textContent=msg;
+  $("address").hidden=!url;$("address").value=url||"";
+  $("cancel").hidden=!!url;$("cancel").onclick=()=>$("modal").close();
+  $("confirm").textContent=ok;$("confirm").onclick=()=>{$("modal").close();callback()};
+  $("modal").showModal();if(url)$("address").select();
+}
+function change(k,v){
+  if(state[k]===v)return;
+  if(state.phase&&k!=="talk")return;
+  if(k==="n")push();
+  if(!state.phase)state.lock=null;
+  else if(k==="talk")state.eve.target=-1;
+  state[k]=v;
+  if(k==="k"){state.s="?";state.w=state.g=0}
+  refresh();
+}
+function editableNumber(id,value,blank=false){
+  const q=$(id);
+  if(blank&&value===0&&document.activeElement!==q){q.value="";return}
+  if(q.valueAsNumber!==value&&!(blank&&value===0&&!q.value))q.value=value;
+}
+function inputError(){
+  const q=[$("day"),$("talkValue"),$("nextTalkValue"),...E.I.flatMap(i=>[$("p"+i),$("actual"+i)]),...["w","g","need"].map($)].find(v=>!v.disabled&&!v.validity.valid);
+  if(q?.id.endsWith("Value"))return "情绪管理减压须为 0～100 的整数。";
+  return !q?"":q.id==="day"?`请输入 1 至 ${state.sim.rounds*2} 的养成日。`:q.id.startsWith("p")||q.id.startsWith("actual")?"压力须为 0～100 的整数。":"属性份数必须为非负数。";
+}
+function alertText(value){
+  $("status").textContent=value;$("status").hidden=!value;
+}
+function enable(z){
+  $("buttons").querySelectorAll("button").forEach(b=>b.disabled=!z);
+  $("share").disabled=!z;
+}
+function receive(q){
+  if(q.disabled)return;
+  if(!q.validity.valid){
+    alertText(inputError());enable(false);$("recommend").hidden=$("preview").hidden=true;
+    $("squad").querySelectorAll(".do,.press,.nightval").forEach(x=>x.textContent="—");
+    $("safety").textContent="等待输入";
+    return;
+  }
+  const v=q.value===""?0:q.valueAsNumber;
+  if(q.id==="talkValue"||q.id==="nextTalkValue"){
+    if(q.id==="talkValue"){
+      if(state.talk===state.nextTalk){state.nextTalk=v;editableNumber("nextTalkValue",v)}
+      state.talk=v;
+      if(state.phase)state.eve.target=-1;
+    }else state.nextTalk=v;
+    if(!state.phase)state.lock=null;
+    refresh(true);
+  }
+  else if(q.id.startsWith("actual")){state.eve.actual[Number(q.id.slice(-1))]=v;state.eve.target=-1;refresh(true)}
+  else if(q.id.startsWith("p")){state.lock=null;state.p[Number(q.id[1])]=v;refresh(true)}
+  else {if(q.id==="day"&&v!==state.day){
+    if(Math.ceil(v/2)!==Math.ceil(state.day/2))state.sim.goal=E.goalForRound(Math.ceil(v/2));
+    delete state.daily;delete state.rerank;
+    state.pins=E.automatic();state.date=false;state.pick=-1;state.sim.last=state.sim.shows.length?state.sim.shows:state.sim.last;state.sim.shows=[];state.sim.selected=-1}state.lock=null;state[q.id]=v;refresh(true)}
+}
+function button(title,type,fn){
+  const b=document.createElement("button");b.className="btn "+type;b.textContent=title;b.onclick=fn;$("buttons").append(b);
+}
+function stage(){
+  if(inputError()||!days)return;
+  push();state=E.lock(state,days);refresh();bring();
+}
+function bring(){
+  if(innerWidth<921)document.querySelector(state.phase&&!state.match?".result":".plantop").scrollIntoView({block:"start"});
+}
+function go(won){
+  if(inputError()||!days||days[0].pending)return;
+  push();state=E.advance(state,days[0],won);refresh();bring();
+  note(state.complete?"本关养成已结束":"已进入第 "+state.day+" 养成日"+(state.day%2===1?(won?" · 全员减 10":" · 未减压"):""));
+}
+const chip=(s,k)=>`<span class="chip ${k}">${s}</span>`;
+function pick(i){
+  if(state.phase||inputError())return;
+  const p=state.p[i],pins=(state.pins||E.automatic()).slice(),old=pins[i];
+  pins[i]=-1;
+  const auto=E.plan({...state,pins});
+  const suggested=auto?E.actions(auto[0],state,pins)[i]:-1;
+  $("editTitle").textContent=num(i)+" 的白天安排";
+  $("editNote").textContent=`${E.isCore(state,i)?"核心":"辅助"}　晨压 ${p}　·　${state.sim.shows.length?"本场":names[state.k]}最多 ${state.sim.shows.length?state.sim.limit:state.k} 人`;
+  $("editHelp").textContent=state.date&&state.before&&(state.pick===-1||state.pick===i)?"右侧按这名队员先约会减 20 计算。若选自动，系统只会给一人抵扣。":"右侧为行动后的压力。达到 100 的动作不可选。";
+  const box=$("editChoices");box.replaceChildren();
+  const options=[-1,0,4,1,5,2,6,3,7];
+  for(const code of options){
+    const action=code===-1?suggested:code,forecast=action<0?null:code===-1?auto[0].day[i]:E.forecastAction(state,i,action);
+    const btn=document.createElement("button");
+    btn.type="button";btn.dataset.action=String(code);btn.setAttribute("aria-pressed",String(old===code));
+    const main=code===-1?(old===-1?"自动推荐":"恢复自动") : E.labels[code];
+    const hint=code===-1?(suggested<0?"等待其他队员调整":E.labels[suggested]):"";
+    const noTrain=code>0&&(code&3)&&state.ban?.[i]>0;
+    btn.disabled=code>=0&&(forecast>=100||noTrain);
+    btn.innerHTML=`<span class="optiontext"><b>${main}</b>${hint?"<span>"+hint+"</span>":""}</span><span class="optionvalue">${forecast===null?"—":forecast}</span>`;
+    if(noTrain)btn.querySelector(".optionvalue").textContent="禁训";
+    if(forecast>=80)btn.querySelector(".optionvalue").classList.add("high");
+    btn.onclick=()=>{
+      $("picker").close();
+      if(code!==old){
+        push();pins[i]=code;state.pins=pins;refresh();
+      }
+      $("edit"+i)?.focus({preventScroll:true});
+    };
+    box.append(btn);
+  }
+  $("picker").showModal();
+}
+$("closePicker").onclick=()=>$("picker").close();
+$("picker").addEventListener("click",e=>{
+  const q=$("picker").getBoundingClientRect();
+  if(e.target===$("picker")&&(e.clientX<q.left||e.clientX>q.right||e.clientY<q.top||e.clientY>q.bottom))$("picker").close();
+});
+$("clearPins").onclick=()=>{push();state.pins=E.automatic();refresh();note("已恢复今日自动推荐")};
+function drawTable(z){
+  const C=E.core(state),pins=state.pins||E.automatic(),codes=z?E.actions(z,state,pins):pins;
+  for(const i of E.I){
+    const b=E.bits[i],ix=num(i),x=$("row"+i);
+    const night=state.phase===1,core=!!(C&b);
+    x.querySelector(".member").className="member"+(core?" core":"");
+    x.querySelector(".member b").textContent=ix;
+    x.querySelector(".role").textContent=(core?"核心":"辅助")+(state.ban?.[i]?" · 禁训"+state.ban[i]+"天":"");
+    x.querySelector(".member").title=state.notes?.[i]||"";
+    $("p"+i).disabled=night;$("actual"+i).disabled=!night;
+    $("p"+i).setAttribute("aria-label",ix+" 晨压");
+    $("actual"+i).setAttribute("aria-label",ix+" 实际压力");
+    const aPress=night?state.eve.actual[i]:0;
+    x.querySelectorAll("[data-inc]").forEach(q=>{
+      const isAfter=q.parentElement.classList.contains("actualBox"),v=isAfter?aPress:state.p[i];
+      q.disabled=isAfter!==night||(+q.dataset.inc>0?v>=100:v===0);
+      q.setAttribute("aria-label",ix+(isAfter?"实际压力":"晨压")+(+q.dataset.inc>0?"增加":"减少")+Math.abs(q.dataset.inc));
+    });
+    const diff=night?aPress-(z.adjusted||z.day)[i]:0;
+    x.querySelector(".actualBox").classList.toggle("changed",!!diff);
+    const code=codes[i],v=code<0?null:night&&z?.adjusted?z.adjusted[i]:z?z.day[i]:E.forecastAction(state,i,code),manual=pins[i]>=0;
+    const display=code<0?"自动补位":E.labels[code].replace("训练","");
+    const cell=x.querySelector(".do");
+    cell.replaceChildren();
+    if(night){
+      if(code&4)cell.insertAdjacentHTML("beforeend",chip("直播","live"));
+      if(code&3)cell.insertAdjacentHTML("beforeend",chip(["","意志","感知","逻辑"][code&3],["","will","per","logic"][code&3]));
+      if(!code)cell.insertAdjacentHTML("beforeend",chip("休息","rest"));
+    }else{
+      const edit=document.createElement("button");
+      edit.className="editday"+(manual?" pinned":"")+(v>=100?" invalid":"");
+      edit.id="edit"+i;edit.type="button";edit.setAttribute("aria-haspopup","dialog");
+      edit.setAttribute("aria-label",`修改 ${ix} 白天安排，${manual?"手动指定":"自动推荐"}，${display}`);
+      edit.innerHTML=`<span class="edittitle">${display}</span><small>${manual?"手动":"自动"}</small>${icon("edit")}`;
+      edit.onclick=()=>pick(i);cell.append(edit);
+    }
+    const c=v>=90?"hot":v>=70?"amber":v>40?"cool":"safe";
+    x.querySelector(".press").innerHTML=v===null?"—":`<div class="meter ${c}"><i style="width:${Math.min(100,v)}%"></i></div><b class="${c}">${v}</b>`;
+    const a=x.querySelector(".nightval");
+    a.textContent=z?z.end[i]:"—";a.classList.toggle("talked",!!z&&z.end[i]<(z.actual||z.day)[i]);
+  }
+}
+function initNight(){
+  group("method",[[0,"情绪管理"],[1,"夜聊大会"]],v=>{
+    if(!state.phase||v===state.eve.mode)return;
+    state.eve.mode=v;state.eve.lucky=-1;refresh();
+  });
+  for(const [id,k] of [["manager","target"],["lucky","lucky"]]){
+    $(id).onchange=()=>{
+      state.eve[k]=+$(id).value;
+      refresh();
+    };
+  }
+  $("date").onchange=()=>{push();state.date=$("date").checked;state.pick=-1;state.lock=null;refresh()};
+  $("dateWhen").onchange=()=>{state.before=$("dateWhen").value==="before";state.lock=null;refresh()};
+  $("dateWho").onchange=()=>{state.pick=+$("dateWho").value;state.lock=null;refresh()};
+  $("rounds").onchange=()=>{
+    const r=+$("rounds").value;
+    if(r*2<state.day){$("rounds").value=state.sim.rounds;note("请先将养成日调到第 "+r*2+" 天以内");return}
+    push();state.sim.rounds=r;state.lock=null;refresh()
+  };
+  $("noEvent").onclick=()=>{
+    state.eve.actual=(days[0].adjusted||days[0].day).slice();state.eve.target=-1;refresh();
+  };
+  $("teamEdit").onclick=openTeam;
+  $("teamClose").onclick=$("cancelTeam").onclick=()=>$("roster").close();
+  $("saveTeam").onclick=()=>{
+    const order=Array.from($("teamFields").children,node=>+node.dataset.slot);
+    const team=order.map(i=>$("name"+i).value.trim()),notes=order.map(i=>$("note"+i).value.trim());
+    if(!E.validTeam(team)){$("teamError").textContent="请为四名队员填写不同的名字，每个名字最多 20 个字符。";return}
+    push();
+    E.remap(state,order);
+    const old=E.team(state).slice(),profiles=state.sim.people;
+    state.sim.people=team.map((v,i)=>{
+      const j=old.indexOf(v);
+      if(j>=0)return E.copy(profiles[j]);
+      if(!E.roster.includes(v)&&v!=="塔菲")return E.copy(profiles[i]);
+      return E.person(v);
+    });
+    if(state.daily){
+      const prior=state.daily;
+      state.daily=team.map((v,i)=>old.includes(v)?prior[old.indexOf(v)].slice():E.roster.includes(v)||v==="塔菲"?[0,0,0]:prior[i].slice());
+    }
+    state.team=team;state.notes=notes;state.lock=null;
+    const ban=order.map(i=>Number($("ban"+i).value));
+    if(!state.phase&&ban.some((v,i)=>v!==(state.ban?.[i]||0)))state.lock=null;
+    state.ban=ban;
+    $("roster").close();refresh();note("已保存队员设置");
+  };
+}
+function openTeam(){
+  $("teamError").textContent="";
+  $("teamInfo").textContent="用上移、下移调整顺序。核心身份、属性、压力和当天安排会跟随队员。若只想更换核心，可直接在「当前进度」中选择。";
+  $("teamFields").innerHTML=E.I.map(i=>`<div class="teamRow" data-slot="${i}"><div class="teamTitle"><span></span><div class="moveButtons"><button type="button" class="textbtn" data-shift="-1">上移</button><button type="button" class="textbtn" data-shift="1">下移</button></div></div>
+  <div class="both"><label>候选角色<select id="candidate${i}"></select></label>
+  <label>显示名字<input id="name${i}" type="text" maxlength="20" autocomplete="off"></label></div>
+  <div class="teamNote"><label>特性备注<input id="note${i}" type="text" maxlength="60" autocomplete="off" placeholder="可留空"></label>
+  <label>剩余禁训<select id="ban${i}"><option value="0">无</option><option value="1">1 天</option><option value="2">2 天</option></select></label></div></div>`).join("");
+  for(const i of E.I){
+    const list=$("candidate"+i),input=$("name"+i);
+    list.add(new Option("自定义",""));E.roster.forEach(v=>list.add(new Option(v,v)));
+    input.value=num(i);list.value=E.roster.includes(num(i))?num(i):"";
+    list.onchange=()=>{if(list.value)input.value=list.value;else{input.focus();input.select()}};
+    input.oninput=()=>{list.value=E.roster.includes(input.value)?input.value:""};
+    $("note"+i).value=state.notes?.[i]||"";
+    $("ban"+i).value=state.ban?.[i]||0;$("ban"+i).disabled=!!state.phase;
+  }
+  const list=$("teamFields");
+  const paint=()=>Array.from(list.children).forEach((row,j)=>{
+    const i=+row.dataset.slot;
+    row.querySelector(".teamTitle>span").textContent="位置 "+(j+1)+" · "+(E.isCore(state,i)?"核心":"辅助");
+    row.querySelectorAll("[data-shift]").forEach(b=>{
+      const offset=+b.dataset.shift;
+      b.disabled=j+offset<0||j+offset>=4;
+      b.setAttribute("aria-label",num(i)+(offset<0?"上移":"下移"));
+      b.onclick=()=>{
+        if(offset<0)list.insertBefore(row,row.previousElementSibling);
+        else list.insertBefore(row.nextElementSibling,row);
+        paint();row.scrollIntoView({block:"nearest"});
+      };
+    });
+  });
+  paint();$("roster").showModal();
+}
+function nightSelect(id,blank,v){
+  const s=$(id);s.replaceChildren();s.add(new Option(blank,"-1"));
+  E.I.forEach(i=>s.add(new Option(num(i),String(i))));s.value=v;
+}
+function renderNight(z){
+  const e=state.eve,{normal,group:party,bestMode}=z.advice;
+  const prev=z.adjusted||z.day,delta=E.I.filter(i=>e.actual[i]!==prev[i]).map(i=>num(i)+" "+(e.actual[i]>prev[i]?"+":"")+(e.actual[i]-prev[i]));
+  $("eventdelta").textContent=delta.length?delta.join("　"):"实际压力与预计一致";
+  $("noEvent").disabled=!delta.length;
+  select("method",e.mode);
+  $("individual").hidden=!!e.mode;$("together").hidden=!e.mode;
+
+  const explain=bestMode?"夜聊大会":"情绪管理 · "+num(normal.h);
+  $("talkbox").innerHTML=`${icon("moon")}<strong>推荐 · ${esc(explain)}</strong><span>${bestMode?"情绪管理首选 "+esc(num(normal.h)):"单人可减 "+Math.min(e.actual[normal.h],state.talk)}</span>`;
+  nightSelect("manager","自动推荐 · "+num(normal.h),e.target);
+  nightSelect("lucky","等待游戏结算，选择实际队员",e.lucky);
+  $("drawInfo").textContent=z.pending?"暂只计全员 −10。请填入实际抽中的队员，填写后才能进入下一天。":e.lucky>=0?num(e.lucky)+" 本次合计减 25，最低减至 0。":"";
+
+  const amount=e.actual.reduce((a,v,i)=>a+v-z.end[i],0);
+  $("nightTotal").textContent=`${z.pending?"保底":"实际"}共减 ${amount}　·　夜后最高 ${Math.max(...z.end)}`;
+}
+function render(){
+  const o=state,night=o.phase===1,c=E.calendar(o.day);
+  select("n",o.n,night);select("k",o.k,night);select("nextK",o.nextK,night);
+  $("nextTalkValue").disabled=night||c.j===2;$("importHub").hidden=night;
+  $("firstLabel").textContent=o.n===1?"核心队员":"核心一";
+  $("secondLabel").hidden=o.n===1;
+  for(const [i,id] of ["primary","secondary"].entries()){
+    const select=$(id);
+    if(select.options.length!==4||teamNames.some((nm,j)=>select.options[j].text!==nm))
+      select.replaceChildren(...teamNames.map((nm,j)=>new Option(nm,String(j))));
+    select.value=String(o.cores[i]);select.disabled=night;
+  }
+  $("day").disabled=night;
+  document.querySelectorAll(".daystep button").forEach(b=>b.disabled=night||(b.dataset.inc==="-1"?o.day===1:o.day>=o.sim.rounds*2));
+  $("undo").disabled=!past.length;
+  $("calendar").textContent="关卡第 "+c.day+" 天";
+  $("lineup").innerHTML=`<strong>第 ${c.r} 轮</strong><span>轮内第 ${c.j} 养成日 · ${night?"夜晚":"白天"}</span>`;
+  $("timeline").innerHTML=["养成一","养成二","比赛"].map((v,i)=>`<span class="${i+1===c.j?"active":""}">${v}</span>`).join("");
+  $("setup").hidden=night;$("small").hidden=o.k!==1;$("large").hidden=o.k===1;
+  $("forecastSettings").hidden=c.j===2;
+  $("estimate").textContent=`明日预估 · ${names[o.nextK]} · 情绪管理 −${o.nextTalk}`;
+  $("dayhead").querySelector("span").textContent=night?"核对压力与晚间活动":"今日安排";
+  $("entry").textContent=night?(o.dated>=0?`${num(o.dated)} 白天约会已结算，预计压力已减 20（最低 0）。请核对实际压力。`:"按游戏里的日终数值修改实际压力，系统会重新推荐减压对象。白天行动已锁定。"):"点击白天安排即可修改。手动选择只在今天生效，其他人自动补位。";
+  $("dayTable").classList.toggle("night",night);
+  $("dayTable").querySelector(".predicted").textContent=night?"预计":"白天压力";
+  $("eventbar").hidden=!night;
+  $("nightControls").hidden=!night;
+  $("nightHint").textContent=night?"如遇事件，先在表格填写实际压力。夜聊大会不使用情绪管理的减压值。":"约会可以先减压再行动。晚上可修正实际压力、选择夜聊大会。";
+  $("traits").replaceChildren();
+  E.I.forEach(i=>{if(o.notes?.[i]){const v=document.createElement("p");v.textContent=num(i)+" · "+o.notes[i];$("traits").append(v)}});
+  $("traits").hidden=!$("traits").childElementCount;
+  metrics.render(o,days?.[0]);
+  if(o.match){enable(true);return}
+  const limits=E.rules(o),count=E.num[limits.fixed];
+  $("editbar").hidden=night;
+  $("pinSummary").textContent=count?`已指定 ${who(limits.fixed)}${count<4?"　·　其余 "+(4-count)+" 人自动":"　·　全员手动"}`:"全员自动推荐";
+  $("clearPins").hidden=!count;
+  if(!days){
+    drawTable(null);
+    $("preview").hidden=$("recommend").hidden=true;
+    $("safety").innerHTML='<span class="statuschip warn">请调整白天安排</span>';
+    $("actiontext").textContent="调整后可继续";
+    $("buttons").replaceChildren();button("确认白天，进入夜晚","primary",stage);
+    alertText(limits.why||"暂时没有可用的排班，请检查设置。");enable(false);return;
+  }
+  const z=days[0],bs=E.num[z.L],peak=Math.max(...(z.actual||z.day)),h=z.h,covered=E.gain(z,o,o);
+  $("safety").innerHTML=`<span class="statuschip ${peak>=90?"warn":""}">${icon("shield")}白天最高 ${peak} / 100</span>`;
+  drawTable(z);
+  $("recommend").hidden=$("preview").hidden=false;
+  if(night)renderNight(z);
+  else $("talkbox").innerHTML=`${icon("moon")}<strong>情绪管理建议 · ${esc(num(h))}</strong><span>${(z.adjusted||z.day)[h]} → ${z.end[h]}　实减 ${(z.adjusted||z.day)[h]-z.end[h]}</span>`;
+
+  $("actiontext").textContent=night?(z.pending?"先填写随机减压结果":o.eve.mode?"夜聊大会":"情绪管理"):bs?`${E.showOf(o,z)?.title||names[bs]} · ${who(z.L)} 参播`:"无人可安全参播";
+  $("buttons").replaceChildren();
+  if(!night)button("确认白天，进入夜晚","primary",stage);
+  else if(c.j===1)button("进入第 "+(o.day+1)+" 养成日","primary",()=>go(false));
+  else{
+    button("进入比赛日 · 白天","primary",()=>{if(z.pending)return;push();state.match=true;refresh();document.querySelector(".plantop").scrollIntoView({block:"start"})});
+  }
+  const notices=[];
+  if(!bs)notices.push("四人都无法安全直播，今天先休息，夜晚再安排减压。");
+  else if(!o.sim.shows.length&&bs<o.k)notices.push("按当前安排只能开"+names[bs]+"，原档位加成未计入。请确认该档开放，或调整参播人选。");
+  if(z.flip)notices.push(who(z.flip)+" 今日改练感知以补缺口。");
+  if(night&&peak>=100)notices.push("实际压力已满，晚间减压不能撤销惩罚。按之后两个自然日禁训计算，可在队员设置中调整。");
+  if(o.sim.shows.length&&o.sim.people.some((q,i)=>(z.L&E.bits[i])&&q.skill.some(v=>v===null)))notices.push("有参播者未填写全部专长，空白项按 0 点校验。");
+  const second=c.j===1?(night||E.adjusted(o)?E.plan(E.forecast(o,z))?.[0]:days[1]):null;
+  const left=o.sim.shows.length||o.sim.goal.value!==null?0:o.need-covered[1]-E.changeUnits(o,z);
+  if(second){
+    const y=second,wi=y.T&E.core(o)&~y.flip;
+    const extra=E.gain(y,o,{k:o.nextK,s:"?",w:0,g:0})[1];
+    const secondGain=E.calc({...E.withoutDay(o),pins:E.automatic(),k:o.nextK,s:"?",w:0,g:0},y);
+    $("preview").innerHTML=`<div class="row"><h2>${icon("calendar")}第 ${o.day+1} 养成日预排</h2><span>${names[E.num[y.L]]} · 明晚 −${o.nextTalk}</span></div>
+    <div class="row moves">${[["直播",y.L,"live"],["意志",wi,"will"],["感知",y.T&~wi,"per"],["休息",15&~(y.T|y.L),"rest"]].map(([name,m,k])=>`<span>${chip(name,k)}${esc(who(m))}</span>`).join("")}<span>情绪管理 · ${esc(num(y.h))}</span></div>
+    <p>两天共练 ${E.num[z.T]+E.num[y.T]} 人次，预计感知变化 ${E.clean(E.calc(o,z).per+secondGain.per)} 点。次日直播加成暂未计入。</p>`;
+    if(E.num[y.L]<o.nextK)notices.push("下一养成日按压力降档预排。");
+    if(left-extra>1e-6)notices.push("两天后感知预计还差 "+E.clean(left-extra)+" 份。");
+  }else{
+    $("preview").innerHTML=`<div class="row"><h2>${icon("cycle")}赛后压力预览</h2><span>${esc(raw(teamNames))}</span></div>
+    <div class="outcomes"><div><span>三项达标且获胜</span><b>${raw(E.after(z.end,true))}</b></div><div><span>未减压</span><b>${raw(z.end)}</b></div></div>
+    <p>关卡第 ${c.day+1} 天是比赛日。按实际结果进入下一轮。</p>`;
+    if(left>1e-6)notices.push("比赛前感知还差 "+E.clean(left)+" 份。");
+  }
+  if(z.pending)$("preview").insertAdjacentHTML("afterbegin",'<div class="pendingText">仅按全队减 10 预览，随机减压尚未结算。</div>');
+  alertText(notices.join(" "));enable(true);
+  if(z.pending)$("buttons").querySelectorAll("button").forEach(b=>b.disabled=true);
+}
+function refresh(skip=false){
+  E.upgrade(state);$("day").max=state.sim.rounds*2;teamNames=E.team(state);
+  if(state.phase&&!state.eve)state.eve=E.evening(state);
+  E.I.forEach(i=>{$("actual"+i).disabled=!state.phase;$("p"+i).disabled=!!state.phase});
+  if(!skip){
+    editableNumber("day",state.day);
+    editableNumber("talkValue",state.talk);editableNumber("nextTalkValue",state.nextTalk);
+    E.I.forEach(i=>editableNumber("p"+i,state.p[i]));
+    if(state.phase)E.I.forEach(i=>editableNumber("actual"+i,state.eve.actual[i]));
+    for(const q of ["w","g","need"])editableNumber(q,state[q],true);
+    $("s").value=state.s;
+  }
+  if(inputError()){alertText(inputError());enable(false);return}
+  days=E.plan(state);render();save();
+}
+$("squad").innerHTML=E.I.map(i=>`<div class="rline" id="row${i}"><div class="member"><b></b><span class="role"></span></div>
+<div class="step morning"><button data-inc="-10">−</button><input id="p${i}" type="number" min="0" max="100" step="1" inputmode="numeric" required><button data-inc="10">＋</button></div>
+<div class="do"></div><div class="press"></div><div class="step actualBox evcell"><button data-inc="-5">−</button><input id="actual${i}" type="number" min="0" max="100" step="1" inputmode="numeric" required disabled><button data-inc="5">＋</button></div><strong class="nightval"></strong></div>`).join("");
+for(const [k,opts] of [["n",C],["k",K],["nextK",K]])group(k,opts,v=>change(k,v));
+initNight();
+["primary","secondary"].forEach((id,j)=>$(id).onchange=()=>{
+ if(state.phase)return;
+ push();E.setLeader(state,j,+$(id).value);refresh();
+ note("核心已切换为 "+who(E.core(state))+(E.rules(state).fixed?"，保留手动安排":""));
+});
+$("s").onchange=e=>change("s",e.target.value);
+document.querySelectorAll('.workspace input[type="number"]').forEach(q=>{
+  q.oninput=()=>receive(q);
+  q.onfocus=()=>q.select();
+  q.onkeydown=e=>{if(e.key==="Enter")q.blur()};
+  q.onblur=()=>{if(!q.validity.valid)refresh()};
+});
+document.querySelectorAll("[data-inc]").forEach(b=>b.onclick=()=>{
+  const q=b.parentElement.querySelector("input"),inc=+b.dataset.inc;
+  q.value=Math.min(+q.max,Math.max(+q.min,(q.valueAsNumber||0)+inc));
+  receive(q);
+});
+$("undo").onclick=()=>{if(past.length){state=past.pop();refresh();note("已回到上一步")}};
+$("reset").onclick=()=>modal("重新开局","保留队员、专长、训练增量、人数上限和关卡长度，清空属性进度、压力、禁训及本轮数据。","重新开局",()=>{
+ push();const old=state.sim;state={...E.initial(),n:state.n,cores:state.cores.slice(),talk:state.talk,nextTalk:state.talk,team:teamNames.slice(),notes:state.notes?.slice()||["","","",""]};
+ Object.assign(state.sim,{limit:old.limit,rounds:old.rounds,compact:old.compact,people:old.people.map(p=>({...E.copy(p),v:[null,null,null],earned:[0,0,0]}))});refresh()
+});
+const metrics=makeDataUI({E,$,esc,readState:()=>state,commit:o=>{push();state=o;refresh()},go,reset:()=>$("reset").click(),note});
+const offline=location.protocol==="file:";
+function exchangeMessage(text){$("exInfo").textContent=text}
+$("share").onclick=()=>{
+  $("exNames").checked=false;$("exText").value="";$("exFallback").hidden=true;
+  $("exCopy").textContent=offline?"复制进度码":"复制进度链接";
+  exchangeMessage(offline?"离线版使用进度码。可在另一台设备的「进度与隐私」中载入。":"请只向信任的人发送进度。");
+  $("exchange").showModal()
+};
+$("exClose").onclick=()=>$("exchange").close();
+$("exchange").onclose=()=>{$("exText").value=$("exFallback").value="";$("exFallback").hidden=true};
+$("exNames").onchange=()=>{$("exFallback").hidden=true;$("exFallback").value=""};
+$("exCopy").onclick=async()=>{
+  let packed;
+  try{
+    const token=Transfer.encode(state,E,$("exNames").checked);
+    if(offline)packed=token;
+    else{
+      const url=new URL("plan.html",location.href);
+      url.hash="p="+token;packed=url.href;
+    }
+  }catch{exchangeMessage("当前数据过长或无效，请检查输入。");return}
+  try{
+    await navigator.clipboard.writeText(packed);
+    exchangeMessage(offline?"已复制进度码。":"已复制进度链接。请勿公开发布。");
+  }catch{
+    $("exFallback").value=packed;$("exFallback").hidden=false;$("exFallback").select();
+    exchangeMessage("浏览器限制了自动复制，请复制上面选中的内容。");
+  }
+};
+$("exLoad").onclick=()=>{
+  try{loadProgress($("exText").value)}
+  catch{exchangeMessage("无法识别该进度，请核对内容。");return}
+  $("exchange").close();refresh()
+};
+$("wipe").onclick=()=>{
+  $("exchange").close();
+  modal("清除本机数据","清除本浏览器中本工具的排班、历史、自定义模板和识别纠正记录。已分享的链接无法撤回。", "确认清除",()=>{
+    try{
+      for(const k of [key,prefs,"xh.broadcast.templates.v1","xh.card-name-hints.v1"])localStorage.removeItem(k);
+      location.reload();
+    }catch{note("浏览器未允许清除，请在网站设置中手动删除本网站的数据。")}
+  })
+};
+restoreLink();refresh();
+window.addEventListener("hashchange",()=>{restoreLink();refresh()});
+window.addEventListener("pageshow",ev=>{if(ev.persisted){const data=read(key);if(E.valid(data?.state)){state=data.state;past=data.past||[];refresh()}}});
+})();

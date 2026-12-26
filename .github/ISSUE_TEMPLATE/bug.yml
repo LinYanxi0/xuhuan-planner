@@ -1,0 +1,26 @@
+name: 问题反馈
+description: 报告排班、识别或显示问题。安全问题请先阅读 SECURITY.md。
+title: "[问题] "
+body:
+  - type: markdown
+    attributes:
+      value: "此处公开可见。请用虚构数据，不要贴个人截图、进度链接、账号或令牌。"
+  - type: input
+    id: context
+    attributes:
+      label: 工具版本与浏览器
+      placeholder: 例如 1.0.0，Chrome，单文件版
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 最短复现步骤与模拟数据
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 实际结果和预期结果
+    validations:
+      required: true

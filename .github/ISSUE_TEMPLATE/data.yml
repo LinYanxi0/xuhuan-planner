@@ -1,0 +1,15 @@
+name: 游戏数据补充
+description: 补充角色专长、训练收益、直播活动或关卡门槛
+title: "[数据] "
+body:
+  - type: input
+    id: edition
+    attributes:
+      label: 游戏版本或测试阶段
+  - type: textarea
+    id: data
+    attributes:
+      label: 项目名称及数值
+      description: 请区分主页数字、参与者奖励和主持人额外奖励，标注实测或推测。请勿包含个人信息或真实截图。
+    validations:
+      required: true

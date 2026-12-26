@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0c1019">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<script defer src="engine.js"></script><script defer src="growth.js"></script><script defer src="catalog.js"></script><script defer src="title-reader.js"></script><script defer src="scan.js"></script><script defer src="strokes.js"></script><script defer src="overview.js"></script><script defer src="player-features.js"></script><script defer src="review.js"></script><script defer src="daily.js"></script><script defer src="data-ui.js"></script><script defer src="transfer.js"></script><script defer src="site.js"></script>
+<title>实时排班 · 虚环</title></head>
+<body data-page="plan">
+<header id="top"></header>
+<main class="planner">
+  <div class="row plantop"><div><div class="eyebrow">队伍培养手册 <i></i> PLANNER</div><h1>实时排班</h1></div>
+    <div class="row actions"><button id="teamEdit" class="btn soft" data-icon="group">队员设置</button><button id="profileEdit" class="btn soft" data-icon="gym">专长与训练</button><button id="undo" class="btn soft" data-icon="undo">撤回上一步</button><button class="btn soft" id="reset" data-icon="reset">重新开局</button></div>
+  </div>
+  <section class="panel" id="finish" hidden></section>
+  <div class="workspace">
+    <aside>
+      <section class="panel control settings">
+        <div class="row"><h2 data-icon="calendar">当前进度</h2><span id="calendar" class="meta"></span></div>
+        <div class="row rounds"><label for="rounds">关卡总轮数</label><select id="rounds"><option value="1">1 轮 · 3 天</option><option value="2">2 轮 · 6 天</option><option value="3">3 轮 · 9 天</option><option value="4">4 轮 · 12 天</option><option value="5">5 轮 · 15 天</option></select></div>
+        <label for="day" class="fieldlabel">累计第几养成日</label>
+        <div class="step daystep"><button type="button" data-inc="-1" aria-label="前一养成日">−</button><input id="day" type="number" inputmode="numeric" min="1" max="10" step="1" required><button type="button" data-inc="1" aria-label="后一养成日">＋</button></div>
+        <div id="lineup" class="row"></div>
+        <div class="timeline" id="timeline"></div>
+        <div class="helper">跳转保留输入的压力。比赛日不计入养成日。</div>
+        <hr>
+        <div class="row field"><span>核心阵容</span><div class="seg" id="n" role="group" aria-label="核心阵容"></div></div>
+        <div id="leaders" class="leaderFields">
+          <label><span id="firstLabel">核心一</span><select id="primary"></select></label>
+          <label id="secondLabel">核心二<select id="secondary"></select></label>
+        </div>
+        <div class="row field"><label for="talkValue">情绪管理减压</label><div id="talk" class="step relief"><button type="button" data-inc="-1" aria-label="今晚减压值减一">−</button><input id="talkValue" type="number" min="0" max="100" step="1" inputmode="numeric" required><button type="button" data-inc="1" aria-label="今晚减压值加一">＋</button></div></div>
+        <div class="helper" id="nightHint">约会默认先减 20。晚上可修正压力并选择减压活动。</div>
+        <div id="traits" class="helper" hidden></div>
+      </section>
+      <section class="panel control settings" id="setup">
+        <div class="row"><h2 data-icon="live">今日直播</h2><button class="textbtn" id="editStreams">填写点数</button></div>
+        <div id="showInfo"></div>
+        <div id="fast">
+        <div class="fieldlabel">今日最高可开</div>
+        <div id="k" role="group" aria-label="今日最高可开" class="seg full"></div>
+        <label for="s" id="small">小播两次加成
+          <select id="s"><option value="?">暂不计加成</option><option value="20">意志 × 2</option><option value="11">意志 + 感知</option><option value="10">意志 + 逻辑</option><option value="02">感知 × 2</option><option value="01">感知 + 逻辑</option><option value="00">逻辑 × 2</option></select>
+        </label>
+        <div id="large" hidden class="both">
+          <label>每人意志加成<input class="decimal" id="w" type="number" inputmode="decimal" min="0" max="1000000" step="any" placeholder="份"></label>
+          <label>每人感知加成<input class="decimal" id="g" type="number" inputmode="decimal" min="0" max="1000000" step="any" placeholder="份"></label>
+        </div>
+        <label id="oldNeed">全队感知还差多少份<input id="need" class="decimal" type="number" inputmode="decimal" min="0" max="1000000" step="any" placeholder="可留空"></label>
+        <div class="helper">快捷估算用训练份数。如有具体要求和数值，请选「填写点数」。</div>
+        </div>
+        <details id="forecastSettings"><summary id="estimate"></summary>
+          <div class="fieldlabel">下一养成日最高可开</div>
+          <div class="seg full" id="nextK" role="group" aria-label="明日预计最高可开"></div>
+          <div class="row field"><label for="nextTalkValue">明晚情绪管理</label><div id="nextTalk" class="step relief"><button type="button" data-inc="-1" aria-label="明晚减压值减一">−</button><input id="nextTalkValue" type="number" min="0" max="100" step="1" inputmode="numeric" required><button type="button" data-inc="1" aria-label="明晚减压值加一">＋</button></div></div>
+        </details>
+      </section>
+      <section class="panel control settings" id="contest"><div class="row"><h2 data-icon="spark">本轮条件</h2><button class="textbtn" id="editGoals">编辑</button></div><div id="goalInfo"></div></section>
+    </aside>
+    <div class="maincol">
+      <div id="importHub">
+      <button type="button" id="playersOpen" class="scanOpen">
+        <span class="scanIcon" data-icon="group"></span>
+        <span><b>导入队员总览</b><small>白天开始时，连贴四人截图</small></span>
+      </button>
+      <button type="button" id="scanOpen" class="scanOpen">
+        <span class="scanIcon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V4h4m10 0h4v4M3 16v4h4m10 0h4v-4M2 12h20"/><path d="m7 17 4-4 4 4 2-2"/></svg></span>
+        <span><b>粘贴直播截图</b><small>识别要求、加成和团队收益</small></span>
+      </button>
+      <div class="pasteHelp">在本页按 <kbd>Ctrl + V</kbd> 自动区分截图，或点击上方入口选择图片。</div>
+      </div>
+      <section class="panel result">
+        <div class="row heading"><h2 data-icon="group" id="dayhead"><span>今日安排</span></h2><span id="safety"></span></div>
+        <div id="status" role="alert" hidden></div>
+        <div id="showResult" hidden></div>
+        <div class="prompt" id="entry"></div>
+        <div class="row editbar" id="editbar">
+          <span id="pinSummary" aria-live="polite"></span>
+          <button class="textbtn" id="clearPins" type="button" hidden>全部恢复自动</button>
+        </div>
+        <div class="datePanel" id="dateArea">
+          <label class="checkDate"><input id="date" type="checkbox"><b>今日触发约会</b><span>一人 −20</span></label>
+          <div id="goDate" hidden><div class="both"><div><label for="dateWhen">约会时间</label><select id="dateWhen"><option value="before">行动前抵扣</option><option value="after">行动后减压</option></select></div><div><label for="dateWho">约会对象</label><select id="dateWho"></select></div></div>
+            <p class="helper" id="dateInfo">行动前约会可以先减 20 再检查压力。</p>
+          </div>
+        </div>
+        <div id="eventbar" class="row" hidden><span id="eventdelta"></span><button class="textbtn" type="button" id="noEvent">恢复预计压力</button></div>
+        <div class="rows" id="dayTable">
+          <div class="rline thead"><span>队员</span><span class="morning">晨压</span><span>白天安排</span><span class="predicted">白天压力</span><span class="evcell">实际压力</span><span>夜后</span></div>
+          <div id="squad"></div>
+        </div>
+        <div id="recommend" aria-live="polite">
+          <div id="talkbox"></div>
+          <div id="nightControls" hidden>
+            <div class="row eventLabel"><b>今晚活动</b><span>只能选一项</span></div>
+            <div class="seg full" id="method" role="group" aria-label="今晚活动"></div>
+            <div id="individual">
+              <label for="manager">情绪管理对象</label><select id="manager"></select>
+            </div>
+            <div id="together" hidden>
+              <label for="lucky">全员 −10，实际额外减 15 的队员</label><select id="lucky"></select>
+              <p class="helper" id="drawInfo"></p>
+            </div>
+            <div class="row" id="nightTotal"></div>
+          </div>
+          <div class="gainrow" id="gain"></div>
+          <div class="row dailyBar"><span id="dayEdits"></span><button type="button" class="textbtn" id="quickDelta" data-icon="edit">修改今日增减</button></div>
+        </div>
+        <div class="row submitarea"><div id="actiontext"></div><div id="buttons" class="row"></div></div>
+      </section>
+      <section id="todayNumbers" class="panel" hidden></section>
+      <section class="panel forecast" id="preview"></section>
+      <details class="panel explainer"><summary>排班依据与压力规则</summary>
+        <p>在「今日属性变化」里可按人修正三项数值。修正只保存今天与自动估算的差额，换行动时会把差额加入新估算，进入下一天后清空。负数表示减少，已知晨间属性时结算最低为 0。修改不会改变日常训练参数或直播模板。</p>
+        <p>核心可以在任意位置。直接选名字切换核心，或在「队员设置」中移动整行，已导入的属性、压力与手动安排会跟随本人。手动指定的动作优先于自动推荐。</p>
+        <p>手动选择逻辑训练时，意志与感知各增加约 ¼ 份。辅助队员练意志只计入其对全队感知的贡献。若参播人数低于今日最高档，按实际人数定档，原档位加成不计。</p>
+        <p>每人每天最多参播和训练各一次。直播加 20、训练加 30、休息减 30，休息时不参播也不训练。白天结束后可修正实际压力，已完成的行动保持不变。</p>
+        <p>情绪管理让一人按设置值减压，默认 56。夜聊大会让所有人减 10，再随机给一人减 15。两项互斥。约会默认在白天行动前先给一人减 20，也可选择行动后结算。所有压力最低减至 0。</p>
+        <p>发生随机事件后，优先保留下次直播和核心训练机会，再比较可训练人数、最高压力与总压力。抽取结果揭晓前，夜聊大会仅按保底减压推荐。禁训默认按两个自然日计算，比赛日也计入，可在队员设置里校正。</p>
+        <p>晨压加上白天行动必须小于 100。优先开你选的最高档，人数压力不允许时尝试降档。若当天并没开放该档，请按实际选项调整。</p>
+        <p>快捷模式按直播规模和训练份数估算。填写具体直播后，按唱歌、跳舞、游戏、杂谈逐项相加，只有满足全部要求的组合才参选。主持人也获得参与者加成。每位队员的训练增量可独立调整。</p>
+        <p>优先保证直播可行并补足已知门槛，再比较核心意志、下一轮余力和收益。按当前轮剩余的养成日预排，最后一轮不为下轮留压力。次日未知直播增量不计入预估。</p>
+        <p>各项训练的初始增量来自截图，仅用于估算。等级参考来自数字与圆环进度。只有在比赛条件中填入门槛或采用推算值后，才会按它排班。角色星级与芯盒星数、购买次数与持有张数分别记录。</p>
+      </details>
+    </div>
+  </div>
+</main>
+<footer></footer><div id="toast" role="status"></div>
+<datalist id="broadcastNames"></datalist>
+<dialog id="scanReview" aria-labelledby="scanTitle">
+  <div class="scanTop"><div class="row"><h2 id="scanTitle">识别直播截图</h2><button id="scanClose" type="button" aria-label="关闭识别">×</button></div>
+    <div class="row topwrap scanActions"><span>Ctrl + V 粘贴，也可拖入多张截图</span><button id="uploadChoose" class="textbtn" type="button">选择图片</button></div>
+    <input id="scanFile" type="file" multiple accept="image/png,image/jpeg,image/webp,image/bmp" hidden>
+    <div id="scanStatus" role="status"></div>
+  </div>
+  <div class="scanContent">
+    <p class="helper" id="scanHint">请保留卡片顶部名称、直播要求和全部奖励。新标题会逐字识别，请核对后导入。本机记住确认过的新名称，不保存截图。模板仅保存在当前浏览器。</p>
+    <div class="row topwrap scanConfig" id="scanConfig"><label>参播上限<select id="scanLimit"><option value="1">1 人</option><option value="2">2 人</option><option value="3">3 人</option><option value="4">4 人</option></select></label>
+      <label id="keepRow"><input id="keepCards" type="checkbox" checked><span id="keepText"></span></label>
+    </div>
+    <div id="playerNote" hidden><div id="overviewTotal"></div><label id="keepPinLabel"><input type="checkbox" id="preservePins">保留当前手动指定的白天安排</label></div>
+    <div id="scanItems"></div>
+    <div class="helper">识别只在本机浏览器运行。原图不会上传，也不会存入进度链接。</div>
+  </div>
+  <div class="scanBottom"><button type="button" class="btn soft" id="scanManual">手动填写</button><button type="button" class="btn primary" id="scanApply" disabled>确认并排班</button></div>
+</dialog>
+<dialog id="deltaEditor" aria-labelledby="deltaTitle">
+  <form id="deltaForm" novalidate>
+    <div class="deltaTop">
+      <div class="row"><h2 id="deltaTitle">修改今日属性变化</h2><button id="deltaClose" type="button" aria-label="关闭属性修正">×</button></div>
+      <div class="seg full" id="deltaModes" role="group" aria-label="属性录入方式">
+        <button type="button" value="net">实际增减</button>
+        <button type="button" value="adjust">额外修正</button>
+        <button type="button" value="final">结算后属性</button>
+      </div>
+      <p id="deltaHelp" class="helper"></p>
+    </div>
+    <div class="deltaBody">
+      <div id="deltaGrid" class="deltaGrid"></div>
+      <div class="row deltaResetLine"><span class="helper">清空单格即可恢复自动值</span><button id="restoreDay" class="textbtn" type="button">全部恢复自动</button></div>
+      <div id="deltaTotals" aria-live="polite"></div>
+      <label id="rerankLine" class="deltaCheck"><input type="checkbox" id="rerank"> 按修正后的收益重新推荐今天的动作</label>
+      <p id="deltaScope" class="helper"></p>
+    </div>
+    <div class="deltaBottom"><span id="deltaMessage" role="status"></span>
+      <div class="actions row"><button type="button" id="deltaCancel" class="btn soft">取消</button><button type="submit" id="deltaApply" class="btn primary">保存修正</button></div>
+    </div>
+  </form>
+</dialog>
+<dialog id="editor" aria-labelledby="edTitle">
+  <div class="edTop row"><h2 id="edTitle"></h2><button type="button" id="edClose" aria-label="关闭">×</button></div>
+  <form id="edForm" novalidate>
+    <div id="edBody"></div>
+    <div class="edFoot"><p id="edError" role="alert"></p><div class="row actions"><button type="button" class="btn soft" id="edCancel">取消</button><button type="submit" class="btn primary" id="edSave">保存并重排</button></div></div>
+  </form>
+</dialog>
+<dialog id="roster" aria-labelledby="rosterTitle">
+  <div class="row"><h2 id="rosterTitle">队员设置</h2><button id="teamClose" aria-label="关闭队员设置">×</button></div>
+  <p id="teamInfo">可选候选角色或自定义名字。修改名字不会交换压力和已完成的行动。</p>
+  <div id="teamFields"></div>
+  <div id="teamError" class="helper" role="alert"></div>
+  <p class="helper">特性备注仅供参考，不参与数值计算。<a href="https://news.17173.com/content/11092026/113842214.shtml" target="_blank" rel="noopener noreferrer">角色名单来源</a></p>
+  <div class="row actions"><button id="cancelTeam" class="btn soft">取消</button><button id="saveTeam" class="btn primary">保存队伍</button></div>
+</dialog>
+<dialog id="picker" aria-labelledby="editTitle" aria-describedby="editNote">
+  <div class="row"><h2 id="editTitle">修改白天安排</h2><button type="button" id="closePicker" aria-label="关闭白天安排">×</button></div>
+  <p id="editNote"></p>
+  <div id="editChoices"></div>
+  <div class="helper" id="editHelp">选项右侧是行动后的压力。达到 100 的动作不可选。</div>
+</dialog>
+<dialog id="exchange" aria-labelledby="exchangeName">
+  <div class="row exchangeTop"><h2 id="exchangeName">跨设备进度</h2><button id="exClose" class="btn soft" type="button">关闭</button></div>
+  <p>进度含角色、属性、压力和当天安排。链接或进度码没有加密，拿到的人可查看。截图、队员备注、历史、上次直播和本机模板均不包含在内。</p>
+  <label class="exCheck"><input id="exNames" type="checkbox">保留自定义队员名、直播名和评级</label>
+  <p class="helper">默认只保留内置名称。不要把带进度的链接提交到公开反馈区。</p>
+  <button class="btn primary" id="exCopy" type="button">复制进度链接</button>
+  <textarea id="exFallback" hidden readonly aria-label="待复制内容"></textarea>
+  <hr>
+  <label for="exText">导入进度码或完整链接</label>
+  <textarea id="exText" rows="3" maxlength="52096" placeholder="粘贴后点击载入，之前的排班可撤回" spellcheck="false"></textarea>
+  <div class="row exFoot"><button id="wipe" type="button" class="btn soft">清除本机数据</button><button id="exLoad" type="button" class="btn soft">载入进度</button></div>
+  <p class="helper" id="exInfo" role="status"></p>
+</dialog>
+<dialog id="modal"><h2 id="mtitle"></h2><p id="mtext"></p><textarea hidden id="address" readonly aria-label="进度链接"></textarea><div class="row actions"><button id="cancel" class="btn soft">取消</button><button id="confirm" class="btn primary">确定</button></div></dialog>
+</body></html>

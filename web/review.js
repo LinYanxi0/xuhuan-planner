@@ -1,0 +1,230 @@
+"use strict";
+function screenshotInput({E,$,readState,commit,open,note,fromEditor}){
+  const modal=$("scanReview"),list=$("scanItems"),button=$("scanApply");
+  const originalHint=$("scanHint").textContent;
+  let playerRefs=null,mode="auto";
+  function switchMode(next){
+    mode=next;
+    const isPlayer=mode==="player";
+    $("scanTitle").textContent=isPlayer?"导入队员总览":mode==="auto"?"识别截图":"识别直播截图";
+    $("scanHint").textContent=isPlayer?"每人一张，可连续粘贴或多选。按名字匹配位置，确认后将所选队员的三项属性与晨压替换为截图值。只在白天行动前导入。":originalHint;
+    $("scanConfig").hidden=isPlayer;$("playerNote").hidden=!isPlayer;
+    $("scanManual").textContent=editing?"返回编辑":isPlayer?"手动录入属性":"手动填写";
+    if(!isPlayer)$("broadcastNames").replaceChildren(...Programs.titles().map(t=>new Option(t,t)));
+  }
+  let refs=null,items=[],active=0,epoch=0,source,editing=false,messages=[];
+  const num=(name,n,max=999999999)=>`<label>${name}<input type="number" inputmode="numeric" min="0" max="${max}" step="1" placeholder="未知" value="${n??""}"></label>`;
+  const count=()=>items.filter(x=>x.keep.checked).length;
+  function status(){
+    const n=count();
+    if(mode==="player"){
+      const chosen=items.filter(x=>x.keep.checked).map(x=>x.parse());
+      const slots=new Set(chosen.map(x=>x.slot)),names=new Set(chosen.map(x=>x.name));
+      let warning="";
+      if(chosen.some(x=>x.slot<0))warning="请选择每张截图对应的位置。";
+      else if(slots.size<n)warning="有多张截图指向同一个位置，请调整或取消勾选。";
+      else if(chosen.some(x=>!x.name)||names.size<n)warning="请核对姓名，避免重名或空白。";
+      else if(chosen.some(x=>[x.p,...x.v].some(q=>!Number.isInteger(q)||q<0||q>999999)||x.p>100))warning="请补全属性与压力，压力范围 0～100。";
+      button.disabled=!!active||!n||!!warning;
+      button.textContent=n?`导入 ${n} 人并重排`:"确认并排班";
+      $("scanStatus").textContent=active?"正在识别队员…":[n?`已选 ${n} / 4 人`:"",warning,...messages.slice(-2)].filter(Boolean).join("　");
+      $("overviewTotal").textContent=n&&!warning?`所选队员感知合计 ${chosen.reduce((s,a)=>s+a.v[2],0)}　·　最高晨压 ${Math.max(...chosen.map(a=>a.p))}`:"可只导入一名队员，其余位置不变。";
+      return;
+    }
+    button.disabled=!!active||!n;
+    button.textContent=editing?`导入草稿（${n}）`:n?`确认 ${n} 场并排班`:"确认并排班";
+    $("scanStatus").textContent=active?"正在识别，请稍候…":[n?`已选 ${n} / ${items.length} 场，所有数值均可修改。`:"",...messages.slice(-3)].join(" ");
+  }
+  function start(requested="stream"){
+    if(modal.open)return true;
+    const o=readState();
+    if(o.phase||o.match){note("请在养成日白天开始时导入截图");return false}
+    editing=$("editor").open;
+    if([...document.querySelectorAll("dialog[open]")].some(d=>d.id!=="editor"))return false;
+    source=editing?fromEditor():o;
+    if(!source)return false;
+    const n=source.sim.shows.length;
+    ++epoch;active=0;items=[];messages=[];list.replaceChildren();
+    $("keepText").textContent="保留原有 "+n+" 场候选";$("keepRow").hidden=!n;$("keepCards").checked=!!n;
+    $("scanLimit").value=source.sim.limit;
+    $("preservePins").checked=false;
+    $("keepPinLabel").hidden=!(source.pins||[]).some(i=>i>=0);
+    switchMode(editing?"stream":requested);
+    status();modal.showModal();modal.scrollTop=0;return true;
+  }
+  function draw(sourceCanvas,r){
+    const {card:q,box,flags}=r,wrap=document.createElement("article"),index=items.length;
+    const original=q.title;
+    wrap.className="scanItem";
+    const fields=(title,keys,values,limit)=>`<div class="scanLabel">${title}</div><div class="numGrid cols${keys.length}">${keys.map((v,j)=>num(v,values[j],limit)).join("")}</div>`;
+    wrap.innerHTML=`<div class="row scanHead"><label><input type="checkbox" checked>纳入候选</label><span class="${flags.length?"yellow":"green"}">${flags.length?"请核对"+flags.join("、"):"已识别，请核对"}</span></div>
+      <div class="scanCard"><div class="scanImage"><canvas aria-label="原图对应直播区域"></canvas></div>
+      <div class="scanData">
+        <div class="numGrid cols2"><label>直播名<input type="text" maxlength="40" list="broadcastNames" placeholder="未认清，请填直播名"></label><label>主持人<select></select></label></div>
+        ${fields("最低点数",E.skills,q.req,9999)}
+        ${fields("团队新增",["粉丝","积分"],[q.fans,q.pts])}
+        ${fields("参与者每人（含主持人）",E.dims,q.common,999999)}
+        ${fields("主持人额外",E.dims,q.extra,999999)}
+        <div class="helper scanCombined"></div>
+        <label class="saveFromScan"><input type="checkbox" class="rememberCard"> 另存为我的模板</label>
+      </div></div>`;
+    const canvas=wrap.querySelector("canvas"),ctx=canvas.getContext("2d");
+    canvas.width=590;canvas.height=Math.ceil(canvas.width*box.h/box.w);
+    ctx.drawImage(sourceCanvas,box.x,box.y,box.w,box.h,0,0,canvas.width,canvas.height);
+    const keep=wrap.querySelector('input[type="checkbox"]'),text=wrap.querySelector('input[type="text"]'),sel=wrap.querySelector('select');
+    const inputs=Array.from(wrap.querySelectorAll('input[type="number"]'));
+    text.value=q.title;sel.add(new Option("自动选择","-1"));E.team(source).forEach((v,i)=>sel.add(new Option(v,String(i))));
+    const parse=()=>{
+      const v=inputs.map(x=>x.value===""?null:x.valueAsNumber);
+      return {title:Programs.fallback(text.value),req:v.slice(0,4).map(x=>x||0),fans:v[4],pts:v[5],
+        common:v.slice(6,9).map(x=>x||0),extra:v.slice(9,12).map(x=>x||0),host:+sel.value};
+    };
+    const update=()=>{
+      const c=parse();
+      wrap.querySelector('.scanCombined').textContent="主持人共计　"+E.dims.map((x,i)=>x+" +"+(c.common[i]+c.extra[i])).join("　");
+      wrap.classList.toggle("omit",!keep.checked);
+      status();
+    };
+    wrap.oninput=update;items.push({keep,parse,inputs,remember:wrap.querySelector(".rememberCard"),original,signature:r.signature});list.append(wrap);update();
+  }
+  const canon=n=>({"东爱璃Lovely":"东爱璃","雪糕cheese":"雪糕","塔菲":"永雏塔菲","七海Nana7mi":"七海"}[n]||n);
+  function drawPlayer(sourceCanvas,r){
+    const {box,actor,pressure,attrs,warnings,preview}=r,names=E.team(source);
+    const prior=names.findIndex(n=>canon(n)===actor);
+    const wrap=document.createElement("article");
+    wrap.className="scanItem playerImport";
+    wrap.innerHTML=`<div class="row scanHead"><label><input type="checkbox">导入此人</label><span class="${warnings.length||prior<0?"yellow":"green"}"></span></div>
+      <div class="playerCard"><canvas aria-label="队员原图"></canvas>
+      <div class="scanData"><div class="numGrid cols2"><label>队伍位置<select></select></label><label>姓名<input type="text" maxlength="20" placeholder="填写姓名"></label></div>
+      <div class="numGrid cols4 statInputs">${["意志","逻辑","感知","晨压"].map((dim,i)=>num(dim,i===3?pressure:attrs[i],i===3?100:999999)).join("")}</div>
+      <div class="helper comparison"></div></div></div>`;
+    const ca=wrap.querySelector("canvas");ca.width=450;ca.height=Math.min(450,Math.round(ca.width*box.h/box.w));
+    ca.getContext("2d").drawImage(sourceCanvas,box.x,box.y,box.w,box.h,0,0,ca.width,ca.height);
+    const keep=wrap.querySelector('input[type="checkbox"]'),sel=wrap.querySelector("select"),name=wrap.querySelector('input[type="text"]'),inputs=Array.from(wrap.querySelectorAll('input[type="number"]'));
+    const msg=wrap.querySelector(".scanHead>span");
+    msg.textContent=warnings.length?warnings.join(" · "):prior<0?"请选择队伍位置":"已按姓名匹配";
+    keep.checked=!preview;
+    sel.add(new Option("选择位置","-1"));names.forEach((v,i)=>sel.add(new Option((i+1)+" · "+v+(E.isCore(source,i)?"（核心）":""),String(i))));
+    sel.value=String(prior);name.value=prior<0?actor:names[prior];
+    for(const q of inputs)q.required=true;
+    const parse=()=>({slot:+sel.value,name:name.value.trim(),v:inputs.slice(0,3).map(n=>n.valueAsNumber),p:inputs[3].valueAsNumber});
+    const update=()=>{
+      const a=parse(),i=a.slot;
+      wrap.classList.toggle("omit",!keep.checked);
+      wrap.querySelector(".comparison").textContent=i<0?"指定导入位置后再确认。":(canon(names[i])===canon(a.name)?"将替换":"将改名并替换")+"第 "+(i+1)+" 位 · 原有数值 "+[...source.sim.people[i].v,source.p[i]].map(v=>v===null?"—":v).join(" / ");
+      status();
+    };
+    sel.onchange=()=>{if(+sel.value>=0&&!name.value.trim())name.value=names[+sel.value];update()};
+    name.onchange=()=>{const m=names.findIndex(n=>canon(n)===canon(name.value.trim()));if(m>=0)sel.value=m;update()};
+    wrap.oninput=update;items.push({keep,parse,inputs});list.append(wrap);update();
+  }
+  function savePlayers(selected){
+    const fresh=E.copy(source),s=fresh.sim,old=E.team(source),newNames=old.slice(),rows=selected.map(x=>x.parse());
+    for(const a of rows)newNames[a.slot]=a.name;
+    if(!E.validTeam(newNames)){messages.push("与未导入队员重名，请核对队伍位置。");status();return}
+    const order=newNames.map(a=>old.findIndex(b=>canon(a)===canon(b)));
+    const available=E.I.filter(i=>!order.includes(i));
+    if(new Set(order.filter(j=>j>=0)).size===order.filter(j=>j>=0).length)
+      E.remap(fresh,order.map(i=>i<0?available.shift():i));
+    fresh.team=newNames;fresh.lock=null;
+    fresh.notes=fresh.notes||["","","",""];fresh.ban=fresh.ban||[0,0,0,0];
+    if(!$("preservePins").checked)fresh.pins=E.automatic();
+    for(const a of rows){
+      const i=a.slot,j=old.findIndex(n=>canon(n)===canon(a.name));
+      const person=j<0?E.person(canon(a.name)):E.copy(source.sim.people[j]);
+      person.v=a.v;person.earned=[0,0,0];s.people[i]=person;fresh.p[i]=a.p;
+      if(j<0&&fresh.daily)fresh.daily[i]=[0,0,0];
+      fresh.notes[i]=j<0?"":source.notes?.[j]||"";
+      fresh.ban[i]=a.p>=100?2:j<0?0:source.ban?.[j]||0;
+    }
+    if(s.people.every(p=>p.v[2]!==null))s.sense=null;
+    else if(s.sense!==null){
+      if(rows.every(a=>source.sim.people[a.slot].v[2]!==null))s.sense=Math.max(0,s.sense+rows.reduce((q,a)=>q+a.v[2]-source.sim.people[a.slot].v[2],0));
+      else s.sense=null;
+    }
+    if(!E.valid(fresh)){messages.push("姓名或数值不正确，请核对。");status();return}
+    modal.close();commit(fresh);note("已更新 "+rows.length+" 名队员的晨间属性和压力");
+  }
+  async function add(fileList){
+    const files=[...fileList].filter(v=>v&&v.type.startsWith("image/"));
+    if(!files.length||!start("auto"))return;
+    const id=epoch;
+    active++;status();
+    try{
+      for(const file of files){
+        let bitmap;
+        try{
+          bitmap=await createImageBitmap(file);
+          if(epoch!==id||!modal.open)return;
+          const canvas=document.createElement("canvas");
+          const scale=Math.min(1,4700/Math.max(bitmap.width,bitmap.height),Math.sqrt(12000000/(bitmap.width*bitmap.height)));
+          canvas.width=Math.round(scale*bitmap.width);canvas.height=Math.round(scale*bitmap.height);
+          const ctx=canvas.getContext("2d",{willReadFrequently:true});
+          ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+          refs=refs||StreamScan.unpack(StreamStrokes);
+          const data=ctx.getImageData(0,0,canvas.width,canvas.height);
+          let lineup=[];
+          if(mode!=="stream"){
+            playerRefs=playerRefs||StreamScan.unpack(PlayerFeatures);
+            lineup=OverviewScan.recognize(data,playerRefs);
+          }
+          if(lineup.length){
+            switchMode("player");
+            for(const r of lineup)drawPlayer(canvas,r);
+          }else if(mode==="player")messages.push("未找到队员，请保留姓名、压力条及三项属性的完整白底区域。");
+          else {
+            const results=StreamScan.recognize(data,refs);
+            if(!results.length)messages.push("未找到完整直播卡或总览，请保留完整信息再试。");
+            else switchMode("stream");
+            for(const r of results){
+              let title;
+              if(!r.card.title)$("scanStatus").textContent="正在逐字识别新标题，首次加载本机字形需要几秒…";
+              try{title=await CardTitle.read(data,r)}catch{title={text:r.card.title,review:true}}
+              if(id!==epoch||!modal.open)return;
+              r.card.title=title.text;
+              r.flags=r.flags.filter(x=>x!=="名称");
+              if(title.review)r.flags.unshift(title.text?"识别出的直播名":"未识别的名称");
+              draw(canvas,r);
+            }
+          }
+          canvas.width=canvas.height=1;
+        }catch(e){messages.push("图片读取失败，请尝试 PNG 或直接手填。")}
+        finally{bitmap?.close()}
+      }
+    }finally{if(epoch===id){active--;status()}}
+  }
+  modal.addEventListener("close",()=>{if(modal.open)return;epoch++;items=[];list.replaceChildren();source=null;active=0});
+  $("playersOpen").onclick=()=>start("player");
+  $("scanOpen").onclick=()=>start("stream");$("scanClose").onclick=()=>modal.close();
+  $("scanFile").onchange=e=>{const all=[...e.target.files];e.target.value="";add(all)};
+  $("uploadChoose").onclick=()=>$("scanFile").click();
+  $("scanManual").onclick=()=>{modal.close();if(!editing)open(mode==="player"?"profile":"stream")};
+  window.addEventListener("paste",e=>{
+    const files=[...(e.clipboardData?.files||[])].filter(v=>v.type.startsWith("image/"));
+    if(files.length){e.preventDefault();add(files)}
+  });
+  window.addEventListener("dragover",e=>{if(e.dataTransfer?.types.includes("Files"))e.preventDefault()});
+  window.addEventListener("drop",e=>{if(e.dataTransfer?.files.length){e.preventDefault();add(e.dataTransfer.files)}});
+  button.onclick=()=>{
+    if(active)return;
+    const selected=items.filter(row=>row.keep.checked);
+    if(!selected.length)return;
+    for(const row of selected)for(const q of row.inputs)if(!q.reportValidity())return;
+    if(mode==="player"){savePlayers(selected);return}
+    const fresh=E.copy(source),s=fresh.sim;
+    const incoming=selected.map(row=>row.parse()),kept=$("keepCards").checked?s.shows:[];
+    if(incoming.length+kept.length>20){messages.push("一次最多比较 20 场，请减少勾选。");status();return}
+    s.shows=[...kept,...incoming];s.selected=-1;s.limit=+$("scanLimit").value;
+    fresh.k=Math.min(fresh.k,s.limit);fresh.nextK=Math.min(fresh.nextK,s.limit);fresh.lock=null;
+    if(!E.valid(fresh)){messages.push("请核对填写的数值。");status();return}
+    const saved=[];
+    selected.forEach((row,i)=>{
+      const actual=incoming[i];
+      if(actual.title!==row.original||!row.original||!Programs.titles().includes(row.original))CardTitle.remember(row.signature,actual.title);
+      if(row.remember?.checked)saved.push(Programs.add(actual));
+    });
+    modal.close();if(editing)fromEditor(fresh,kept.length);else commit(fresh);
+    note("已导入 "+incoming.length+" 场直播"+(saved.length?" · "+[...new Set(saved)].join("、"):""));
+  };
+  return {start};
+}
