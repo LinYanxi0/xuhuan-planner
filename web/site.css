@@ -385,6 +385,12 @@ dialog textarea{height:95px;font-family:var(--mono);font-size:.89rem}
 #individual label,#together label,#goDate label{display:block;margin:14px 0 6px;font-size:.9rem;color:#c8d3e7}
 #nightControls select{min-height:44px}
 .datePanel{margin-top:17px;background:#1a2232;border-radius:12px;padding:13px 15px}
+.dayOptions{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.dayOptions .checkDate+.checkDate{border-left:1px solid #384358;padding-left:16px}
+@media(max-width:570px){
+ .dayOptions{grid-template-columns:1fr;gap:10px}
+ .dayOptions .checkDate+.checkDate{border:0;border-top:1px solid #384358;padding:10px 0 0}
+}
 .checkDate{display:flex;align-items:center;gap:10px;cursor:pointer;flex-wrap:wrap}
 .checkDate span{margin-left:auto;font-size:.89rem;color:#bed0e7}
 .checkDate input{appearance:auto;margin:0;width:19px;height:19px;cursor:pointer;accent-color:var(--green)}
@@ -477,6 +483,8 @@ dialog textarea{height:95px;font-family:var(--mono);font-size:.89rem}
 #personOnly{margin-top:12px}
 .livecheck,#showResult{padding:14px 16px;background:#172630;border:1px solid #2b4a4d;border-radius:11px;margin:14px 0;font-size:.94rem;overflow-wrap:anywhere}
 #showResult strong{color:var(--green)}
+.noStreamInfo{color:#c6d2e5;font-size:.9rem;line-height:1.55;margin:6px 0 0}
+.noStreamTotal{color:var(--green);font-size:.9rem}
 .specs{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .spec{display:flex;gap:6px;padding:5px 9px;font-size:.86rem;border-radius:6px;white-space:nowrap;background:#163f39;color:#9bf8de}
 .spec.idle{color:var(--muted);background:#253142}

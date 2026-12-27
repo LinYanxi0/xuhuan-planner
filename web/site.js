@@ -228,7 +228,8 @@ function pick(i){
   const auto=E.plan({...state,pins});
   const suggested=auto?E.actions(auto[0],state,pins)[i]:-1;
   $("editTitle").textContent=num(i)+" 的白天安排";
-  $("editNote").textContent=`${E.isCore(state,i)?"核心":"辅助"}　晨压 ${p}　·　${state.sim.shows.length?"本场":names[state.k]}最多 ${state.sim.shows.length?state.sim.limit:state.k} 人`;
+  const cap=state.noStream?"已勾选「今日不开播」":(state.sim.shows.length?"本场":names[state.k])+"最多 "+(state.sim.shows.length?state.sim.limit:state.k)+" 人";
+  $("editNote").textContent=`${E.isCore(state,i)?"核心":"辅助"}　晨压 ${p}　·　${cap}`;
   $("editHelp").textContent=state.date&&state.before&&(state.pick===-1||state.pick===i)?"右侧按这名队员先约会减 20 计算。若选自动，系统只会给一人抵扣。":"右侧为行动后的压力。达到 100 的动作不可选。";
   const box=$("editChoices");box.replaceChildren();
   const options=[-1,0,4,1,5,2,6,3,7];
@@ -239,14 +240,16 @@ function pick(i){
     const main=code===-1?(old===-1?"自动推荐":"恢复自动") : E.labels[code];
     const hint=code===-1?(suggested<0?"等待其他队员调整":E.labels[suggested]):"";
     const noTrain=code>0&&(code&3)&&state.ban?.[i]>0;
-    btn.disabled=code>=0&&(forecast>=100||noTrain);
+    const noLive=state.noStream&&code>=4;
+    btn.disabled=code>=0&&(forecast>=100||noTrain||noLive);
     btn.innerHTML=`<span class="optiontext"><b>${main}</b>${hint?"<span>"+hint+"</span>":""}</span><span class="optionvalue">${forecast===null?"—":forecast}</span>`;
     if(noTrain)btn.querySelector(".optionvalue").textContent="禁训";
+    if(noLive)btn.querySelector(".optionvalue").textContent="停播";
     if(forecast>=80)btn.querySelector(".optionvalue").classList.add("high");
     btn.onclick=()=>{
       $("picker").close();
       if(code!==old){
-        push();pins[i]=code;state.pins=pins;refresh();
+        push();pins[i]=code;state.pins=pins;state.lock=null;refresh();
       }
       $("edit"+i)?.focus({preventScroll:true});
     };
@@ -259,7 +262,7 @@ $("picker").addEventListener("click",e=>{
   const q=$("picker").getBoundingClientRect();
   if(e.target===$("picker")&&(e.clientX<q.left||e.clientX>q.right||e.clientY<q.top||e.clientY>q.bottom))$("picker").close();
 });
-$("clearPins").onclick=()=>{push();state.pins=E.automatic();refresh();note("已恢复今日自动推荐")};
+$("clearPins").onclick=()=>{push();state.pins=E.automatic();state.lock=null;refresh();note("已恢复今日自动推荐")};
 function drawTable(z){
   const C=E.core(state),pins=state.pins||E.automatic(),codes=z?E.actions(z,state,pins):pins;
   for(const i of E.I){
@@ -313,6 +316,11 @@ function initNight(){
       refresh();
     };
   }
+  $("noStream").onchange=()=>{
+    const off=$("noStream").checked,hasLive=state.pins?.some(v=>v>=4);
+    push();state=E.setNoStream(state,off);refresh();
+    if(off&&hasLive)note("已取消指定直播，原有训练保留，只直播的队员恢复自动。");
+  };
   $("date").onchange=()=>{push();state.date=$("date").checked;state.pick=-1;state.lock=null;refresh()};
   $("dateWhen").onchange=()=>{state.before=$("dateWhen").value==="before";state.lock=null;refresh()};
   $("dateWho").onchange=()=>{state.pick=+$("dateWho").value;state.lock=null;refresh()};
@@ -494,9 +502,10 @@ function render(){
   $("traits").replaceChildren();
   E.I.forEach(i=>{if(o.notes?.[i]){const v=document.createElement("p");v.textContent=num(i)+" · "+o.notes[i];$("traits").append(v)}});
   $("traits").hidden=!$("traits").childElementCount;
-  metrics.render(o,days?.[0]);
+  const limits=E.rules(o);
+  metrics.render(o,days?.[0],limits);
   if(o.match||o.directMatch){enable(true);return}
-  const limits=E.rules(o),count=E.num[limits.fixed];
+  const count=E.num[limits.fixed];
   $("editbar").hidden=night;
   $("pinSummary").textContent=count?`已指定 ${who(limits.fixed)}${count<4?"　·　其余 "+(4-count)+" 人自动":"　·　全员手动"}`:"全员自动推荐";
   $("clearPins").hidden=!count;
@@ -515,7 +524,7 @@ function render(){
   if(night)renderNight(z);
   else $("talkbox").innerHTML=`${icon("moon")}<strong>情绪管理建议 · ${esc(num(h))}</strong><span>${(z.adjusted||z.day)[h]} → ${z.end[h]}　实减 ${(z.adjusted||z.day)[h]-z.end[h]}</span>`;
 
-  $("actiontext").textContent=night?(z.pending?"先填写随机减压结果":o.eve.mode?"夜聊大会":"情绪管理"):bs?`${E.showOf(o,z)?.title||names[bs]} · ${who(z.L)} 参播`:"无人可安全参播";
+  $("actiontext").textContent=night?(z.pending?"先填写随机减压结果":o.eve.mode?"夜聊大会":"情绪管理"):bs?`${E.showOf(o,z)?.title||names[bs]} · ${who(z.L)} 参播`:`训练 ${E.num[z.T]} 人 · 休息 ${4-E.num[z.T]} 人`;
   $("buttons").replaceChildren();
   if(!night)button("确认白天，进入夜晚","primary",stage);
   else if(c.j===1)button("进入第 "+(o.day+1)+" 养成日","primary",()=>go(false));
@@ -523,8 +532,7 @@ function render(){
     button("进入比赛日 · 白天","primary",()=>{if(z.pending)return;push();state.match=true;refresh();document.querySelector(".plantop").scrollIntoView({block:"start"})});
   }
   const notices=[];
-  if(!bs)notices.push("四人都无法安全直播，今天先休息，夜晚再安排减压。");
-  else if(!o.sim.shows.length&&bs<o.k)notices.push("按当前安排只能开"+names[bs]+"，原档位加成未计入。请确认该档开放，或调整参播人选。");
+  if(bs&&!o.sim.shows.length&&bs<o.k)notices.push("按当前安排只能开"+names[bs]+"，原档位加成未计入。请确认该档开放，或调整参播人选。");
   if(z.flip)notices.push(who(z.flip)+" 今日改练感知以补缺口。");
   if(night&&peak>=100)notices.push("实际压力已满，晚间减压不能撤销惩罚。按之后两个自然日禁训计算，可在队员设置中调整。");
   if(o.sim.shows.length&&o.sim.people.some((q,i)=>(z.L&E.bits[i])&&q.skill.some(v=>v===null)))notices.push("有参播者未填写全部专长，空白项按 0 点校验。");

@@ -10,6 +10,7 @@ const Transfer=(()=>{
    const result=pick(o,"day n cores p k s w g need talk nextTalk nextK phase pins team ban date pick before dated daily rerank");
    for(const k of ["lockedTalk","lockedH","program","anchor"])if(Number.isInteger(o[k]))result[k]=o[k];
    if(o.match===true)result.match=true;
+   if(o.noStream===true)result.noStream=true;
    if(o.directMatch===true)result.directMatch=true;
    if(o.forming===true)result.forming=true;
    if(o.complete)result.complete={win:o.complete.win};

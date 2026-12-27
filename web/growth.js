@@ -80,6 +80,7 @@ const Growth=(base=>{
    s.boardSeen=!!prior.boardSeen;
    if(!fromStart){
      for(const k of ["day","k","s","w","g","nextK"])fresh[k]=o[k];
+     if(o.noStream)fresh.noStream=true;
      if(o.directMatch)fresh.directMatch=true;
      for(const k of ["fans","pts","chips","fanAdd","ptAdd","purchases","owned","slots","capacity","selected"])s[k]=prior[k];
      s.goal={...prior.goal,met:null};
@@ -134,7 +135,8 @@ const Growth=(base=>{
   if(o.match&&(!o.phase||o.day%2||o.eve?.mode===1&&o.eve.lucky<0))return false;
   if(o.pick!==undefined&&!range(o.pick,-1,3)||o.dated!==undefined&&!range(o.dated,-1,3)||o.date!==undefined&&typeof o.date!=="boolean")return false;
   if(o.sim&&o.day>o.sim.rounds*2)return false;
-  if(o.phase&&o.sim?.shows?.length&&(!range(o.program,0,o.sim.shows.length-1)||!I.includes(o.anchor)||!(o.lock.L&bits[o.anchor])))return false;
+  if(o.phase&&!o.lock.L&&((o.program??-1)!==-1||(o.anchor??-1)!==-1))return false;
+  if(o.phase&&o.lock.L&&o.sim?.shows?.length&&(!range(o.program,0,o.sim.shows.length-1)||!I.includes(o.anchor)||!(o.lock.L&bits[o.anchor])))return false;
   return true;
  }
  const plus=(v,w)=>v.map((x,i)=>x+w[i]);
@@ -153,6 +155,17 @@ const Growth=(base=>{
    const p=o.date&&o.before!==false&&(!I.includes(o.pick)||o.pick===i)?Math.max(0,o.p[i]-20):o.p[i];
    return base.pressure(p,code);
  }
+ // A game event may rule out all streams even when pressure and skills permit one.
+ function setNoStream(o,off){
+   if(o.phase||o.match||o.directMatch||o.complete)return o;
+   const next={...o,lock:null};
+   if(off){
+     next.noStream=true;
+     // Keep pinned training/rest. A stream-only slot is free for the planner.
+     next.pins=(o.pins||base.automatic()).map(v=>v<4?v:v===4?-1:v&3);
+   }else delete next.noStream;
+   return next;
+ }
  function options(o){
    const map=new Map();
    for(const v of starts(o))if(!base.rules(v).why)for(const q of optionsFor(v))map.set(q.index+"-"+q.L,q);
@@ -160,6 +173,7 @@ const Growth=(base=>{
  }
  function optionsFor(o){
   const s=o.sim,bound=base.rules(o),items=[];
+  if(!bound.size)return items;
   for(let L=1;L<16;L++){
     if(num[L]>s.limit||(L&bound.fixed)!==bound.live||I.some(i=>has(L,i)&&o.p[i]>=80))continue;
     const totals=totalSkills(s,L);
@@ -173,20 +187,29 @@ const Growth=(base=>{
  }
  function rules(o){
    const a=starts(o).map(rulesFor);
-   return a.find(v=>!v.why)||a.find(v=>!v.unsafe)||a[0];
+   return a.find(v=>!v.why&&v.size)||a.find(v=>!v.why)||a.find(v=>!v.unsafe)||a[0];
  }
  function rulesFor(o){
   const a=base.rules(o),s=o.sim;
-  if(!s?.shows.length||a.why||o.phase)return a;
+  if(a.why||o.phase)return a;
+  if(!a.size){
+    a.offReason=o.noStream?"今天已手动关闭直播，下一养成日恢复自动排班。":a.fixed?"按当前手动安排和压力，没有可参播的队员。":"全员参播后压力都会达到或超过 100。";
+    return a;
+  }
+  if(!s?.shows.length)return a;
   const all=optionsFor(o);
-  if(!all.length)a.why="当前参播上限、主持人、晨压或手动安排冲突。请检查主持人能否参播，或放开部分手动选择。";
+  if(!all.length)a.offReason="当前主持人、参播上限、压力和手动安排下，没有可用的参播组合。";
   else if(all[0].missing){
     const x=all[0],title=s.shows[x.index].title||"直播";
-    a.why=title+" 暂不可开。最接近的组合为 "+tag(x.L,o)+"，还差 "+skills.map((k,i)=>x.gap[i]?k+" "+x.gap[i]+" 点":"").filter(Boolean).join("、")+"。请检查未填专长、人数上限或更换直播。";
+    a.offReason="没有满足要求的场次。"+title+" 最接近的组合为 "+tag(x.L,o)+"，还差 "+skills.map((k,i)=>x.gap[i]?k+" "+x.gap[i]+" 点":"").filter(Boolean).join("、")+"。";
+  }
+  if(a.offReason){
+    if(a.live)a.why=a.offReason+"请调整指定参播者或勾选「今日不开播」。";
+    else a.size=0;
   }
   return a;
  }
- function showOf(o,z){return o.sim?.shows?.[z.program]||null}
+ function showOf(o,z){return z?.L?o.sim?.shows?.[z.program]||null:null}
  function calc(o,z){
   const s=o.sim,q=showOf(o,z),jobs=base.actions(z,o,o.pins);
   const rows=I.map(i=>{
@@ -205,7 +228,7 @@ const Growth=(base=>{
     const delta=estimate.map((x,j)=>p.v[j]===null?x+offset[j]:Math.max(-p.v[j],x+offset[j]));
     return {tr,live,estimate,offset,delta,post:p.v.map((v,j)=>v===null?null:v+delta[j])};
   });
-  return {rows,fans:q?.fans??null,pts:q?.pts??null,will:sum(base.leaders(o).map(i=>rows[i].delta[0])),per:sum(rows.map(a=>a.delta[2])),count:num[z.T]};
+  return {rows,fans:z.L?q?.fans??null:0,pts:z.L?q?.pts??null:0,will:sum(base.leaders(o).map(i=>rows[i].delta[0])),per:sum(rows.map(a=>a.delta[2])),count:num[z.T]};
  }
  function changeUnits(o,z){
   if(!adjusted(o))return 0;
@@ -257,7 +280,8 @@ const Growth=(base=>{
   const s=o.sim,a=rulesFor(o),g=s.goal,first=o.day%2,finalRound=Math.ceil(o.day/2)===s.rounds,personal=g.value!==null;
   if(a.why)return null;
   const C=core(o),dayCards=s.shows.length>0;
-  const opt=dayCards?optionsFor(o).filter(x=>!x.missing):Array.from({length:16},(_,L)=>({L,index:-1})).filter(x=>num[x.L]===a.size&&(x.L&a.fixed)===a.live);
+  const opt=!a.size?[{L:0,index:-1}]:dayCards?optionsFor(o).filter(x=>!x.missing):
+    Array.from({length:16},(_,L)=>({L,index:-1})).filter(x=>num[x.L]===a.size&&(x.L&a.fixed)===a.live);
   const fresh=board(s,o),cache=new Map(),tom={...withoutDay(o),k:o.nextK,s:"?",w:0,g:0,pins:base.automatic()};
   let best=null,score=null;
   const nextStates=p=>{
@@ -299,7 +323,8 @@ const Growth=(base=>{
             const ready=finalRound?0:I.filter(i=>(bits[i]&C)&&final[i]<70).length;
             const support=finalRound?0:+(Math.min(...final)<50);
             const eff=sum(r.rows.map(row=>sum(row.live)));
-            const priority=[dayCards?0:num[L],nextCount,conditions,fanCoverage,total,s.compact?-num[L]:0,W,
+            // A pre-action date may unlock a real stream for only one target.
+            const priority=[dayCards?Number(L!==0):num[L],nextCount,conditions,fanCoverage,total,s.compact?-num[L]:0,W,
               ready,room,support,train,pending?P:0,fans,show?.pts??0,P,eff,-sum(final),-Math.max(...final),-sum(final.map(x=>x*x)),r.will,r.count,-Math.max(...z.day)];
             if(better(priority,score)){score=priority;best=v?[current,v.z]:[current]}
           }
@@ -371,6 +396,6 @@ const Growth=(base=>{
   if(o.sim&&o.day>=o.sim.rounds*2)return {...o,complete:{win}};
   return next(o,z,win);
  }
- return {...base,initial,dates,currentDate,setDate,clearRoster,finishRoster,upgrade,examples,samples,skills,dims,kinds,rates,card,goal,exampleGoal,roundTwo,roundThree,goalForRound,tiers,estimate,thresholds,gradeHint,slots,observed,person,blank,copy,valid,totalSkills,options,rules,forecastAction,showOf,calc,progress,plan,lock,apply,forecast:next,advance,adjusted,withoutDay,blankDay,changeUnits};
+ return {...base,initial,dates,currentDate,setDate,setNoStream,clearRoster,finishRoster,upgrade,examples,samples,skills,dims,kinds,rates,card,goal,exampleGoal,roundTwo,roundThree,goalForRound,tiers,estimate,thresholds,gradeHint,slots,observed,person,blank,copy,valid,totalSkills,options,rules,forecastAction,showOf,calc,progress,plan,lock,apply,forecast:next,advance,adjusted,withoutDay,blankDay,changeUnits};
 })(typeof module!=="undefined"?require("./engine.js"):Engine);
 if(typeof module!=="undefined")module.exports=Growth;

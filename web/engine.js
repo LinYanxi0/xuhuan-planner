@@ -54,12 +54,12 @@ const Engine=(()=>{
       if(pressure(o.p[i],v)>=100)unsafe|=b;
     }
     const limit=o.sim?.shows?.length?o.sim.limit:o.k;
-    const size=Math.min(limit,num[live]+available);
+    const size=o.noStream?0:Math.min(limit,num[live]+available);
     let why="";
     if(unsafe)why=tag(unsafe,o)+" 白天压力会达到或超过 100，请减轻安排。晚间减压不能提前抵扣。";
     else if(training&banned(o.ban))why=tag(training&banned(o.ban),o)+" 仍在禁训期，请取消训练。";
     else if(num[live]>limit)why=tag(live,o)+" 都指定了直播，超过今天的 "+limit+" 个名额。请调整参播者或直播规模。";
-    else if(!size&&allowed(o.p,o.k)>0)why="今天还缺一场直播。请指定一名晨压低于 80 的队员参播，或将其恢复为自动。";
+    else if(live&&o.noStream)why="已选择今日不开播，请取消指定的直播安排。";
     return {fixed,live,training,unsafe,size,why};
   }
   function actions(z,n,pins){
@@ -167,14 +167,14 @@ const Engine=(()=>{
     const {n,p,k,s,talk:t,nextTalk:u,nextK:k2,need}=o,first=o.day%2, nf={k:k2,s:"?",g:0,w:0,cores:o.cores,ban:o.ban?.map(v=>Math.max(0,v-1))};
     const constraints=rules(o);
     if(constraints.why)return null;
-    if(o.phase===1||(!first&&o.lock&&aligns(o.lock,o,o.pins))){
+    if(o.phase===1||(!first&&o.lock&&num[o.lock.L]===constraints.size&&aligns(o.lock,o,o.pins))){
       const m=o.lock;
       if(m){
         const z=act(p,m.L,m.T,m.h,t,m.flip);
         if(z&&!(z.T&banned(o.ban)))return [o.phase===1?resolveNight(o,z):z];
       }
     }
-    if(first&&k===1&&k2===1&&!banned(o.ban)){
+    if(first&&constraints.size&&k===1&&k2===1&&!banned(o.ban)){
       const fixed=fixedDays(o);
       if(fixed){
         if(aligns(fixed[0],o,o.pins)&&gain(fixed[0],o,o)[1]+gain(fixed[1],o,nf)[1]+1e-7>=need
@@ -286,6 +286,7 @@ const Engine=(()=>{
       [o.talk,o.nextTalk].every(x=>Number.isInteger(x)&&x>=0&&x<=100)&&[o.k,o.nextK].every(x=>[1,2,3].includes(x))&&
       [o.g,o.w,o.need].every(v=>Number.isFinite(v)&&v>=0&&v<=1e6)&&["?","20","11","10","02","01","00"].includes(o.s)&&
       (o.pins==null||(Array.isArray(o.pins)&&o.pins.length===4&&o.pins.every(x=>Number.isInteger(x)&&x>=-1&&x<=7)))&&
+      (o.noStream===undefined||typeof o.noStream==="boolean")&&(!o.noStream||(!o.lock?.L&&!o.pins?.some(x=>x>=4)))&&
       (!o.phase||!!o.lock)&&(!o.lock||(ready(o.lock)&&(o.sim?.shows?.length?num[o.lock.L]<=rules(o).size:num[o.lock.L]===(o.phase?rules(o).size:allowed(o.p,o.k)))&&!!daytime(o.p,o.lock.L,o.lock.T)))&&
       (!o.phase||(!rules(o).why&&(o.lock.L&rules(o).fixed)===rules(o).live&&(o.lock.T&rules(o).fixed)===rules(o).training&&!(o.lock.flip&rules(o).fixed)))&&
       (!o.preview||ready(o.preview));

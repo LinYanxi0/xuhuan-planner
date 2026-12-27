@@ -155,7 +155,7 @@ function makeDataUI({E,$,esc,readState,commit,go,reset,note}){
    function live(){
      if(!$("edForm").checkValidity())return;sync();
      const a=E.options({...draft,sim:{...s,selected:index}}),first=a[0],ok=a.filter(v=>v.missing===0);
-     $("eligibility").innerHTML=first?`<div>${ok.length?"可用 "+ok.length+" 种组合 · 最少":"最接近要求"}　${esc(E.tag(first.L,draft))}</div><div class="specs">${abbr(s,first.L,item.req)}</div>`:"当前晨压、人数或手动安排没有可用组合。";
+     $("eligibility").innerHTML=draft.noStream?"已勾选「今日不开播」。候选场次仍会保留，取消勾选后可重新排班。":first?`<div>${ok.length?"可用 "+ok.length+" 种组合 · 最少":"最接近要求"}　${esc(E.tag(first.L,draft))}</div><div class="specs">${abbr(s,first.L,item.req)}</div>`:"当前晨压、人数或手动安排没有可用组合。";
      $("hostSum").textContent="主持人合计　"+E.dims.map((x,j)=>x+" +"+(item.common[j]+item.extra[j])).join("　");
      const name=Programs.fallback(item.title);
      $("edTabs").children[index].textContent=name;$("compare").options[index+1].textContent="仅选 "+name;
@@ -243,9 +243,9 @@ function rowCheck(name,desc,known,done){
      <details class="decomp"><summary>逐人查看训练、直播与事件修正</summary>
      <div class="helper">按意志 / 逻辑 / 感知排列</div>
      ${E.calc(o,z).rows.map((r,i)=>`<div class="split"><b>${dname(i)}</b><span>训练 ${r.tr.map(number).join(" / ")}</span><span>直播 ${r.live.map(number).join(" / ")}</span>${r.offset.some(x=>x!==0)?`<span class="manualMark">修正 ${r.offset.map(signed).join(" / ")}</span>`:""}</div>`).join("")}</details>
-     <p class="helper">点任一数值即可修正今天的增减，明天恢复自动估算。${card?"主持人同时拿参与者和主持人两份加成。":"快捷模式按主训练比例估算直播加成，未知收益未计入。"}等级由圆环进度推算，仅供参考。未录入起点时仅显示累计增量。</p>`;
+     <p class="helper">点任一数值即可修正今天的增减，明天恢复自动估算。${!z.L?"今天只计训练和事件修正。":card?"主持人同时拿参与者和主持人两份加成。":"快捷模式按主训练比例估算直播加成，未知收益未计入。"}等级由圆环进度推算，仅供参考。未录入起点时仅显示累计增量。</p>`;
  }
- function render(o,z){
+ function render(o,z,limits){
   const s=o.sim,live=s.shows.length>0,night=!!o.phase,direct=!!o.directMatch,m=!!o.match||direct;
   document.querySelector(".workspace").hidden=m;
   $("finish").hidden=!m;
@@ -256,6 +256,7 @@ function rowCheck(name,desc,known,done){
   $("editStreams").textContent=live?"编辑直播":"填写点数";
   $("showInfo").innerHTML=live?`<div class="programlist">${s.shows.map((r,i)=>`<div class="${z?.program===i?"chosenShow":""}"><b>${esc(r.title)}</b><span>${r.req.map((x,j)=>x?E.skills[j]+x:"").filter(Boolean).join(" · ")||"专长不限"}</span></div>`).join("")}</div><div class="helper">${s.selected<0?"候选择优":"仅选指定场次"}，最多 ${s.limit} 人。下一天需按新场次填写。</div>`:'<p class="helper">目前按档位估算。可填写门槛、展开模板，或直接粘贴截图。</p>';
   $("goalInfo").innerHTML='<div class="helper">'+(z?"含今日预计收益，按实际结果核对。":"按当前已录数据核对。")+'</div>'+targets(o,z)+gridRow(o,z);
+  $("noStream").checked=!!o.noStream;
   $("dateArea").hidden=night;$("date").checked=!!o.date;$("goDate").hidden=!o.date;
   if(!night&&o.date){
     const box=$("dateWho");
@@ -263,12 +264,16 @@ function rowCheck(name,desc,known,done){
     $("dateWhen").value=o.before?"before":"after";
     $("dateInfo").textContent=!z?"请核对约会人选或白天安排。":o.before?`${people()[z.dated]}　晨压 ${o.p[z.dated]} → 约会后 ${Math.max(0,o.p[z.dated]-20)} → 行动后 ${z.day[z.dated]}`:`${people()[z.dated]} 行动后 ${z.day[z.dated]} → 约会后 ${z.adjusted[z.dated]}。`;
   }
-  $("showResult").hidden=!z||!live;
+  $("showResult").hidden=!z||(!live&&!!z.L);
+  $("showResult").replaceChildren();
   $("todayNumbers").hidden=!z;
   if(!z&&!direct)return;
   if(!direct){
   const gain=E.calc(o,z),card=E.showOf(o,z);
-  if(card)$("showResult").innerHTML=`<div class="row topwrap"><strong>${esc(card.title)} · ${dname(z.anchor)} 主持</strong><span>${E.num[z.L]} / ${s.limit} 人</span></div>
+  if(!z.L){
+    const title=night?"今日未开播":o.noStream?"今日不开播":"自动跳过直播";
+    $("showResult").innerHTML=`<div class="row topwrap"><strong>${title}</strong><span class="noStreamTotal">直播收益为 0</span></div>${!night&&limits.offReason?`<p class="noStreamInfo">${esc(limits.offReason)}</p>`:""}`;
+  }else if(card)$("showResult").innerHTML=`<div class="row topwrap"><strong>${esc(card.title)} · ${dname(z.anchor)} 主持</strong><span>${E.num[z.L]} / ${s.limit} 人</span></div>
     <div class="specs">${abbr(s,z.L,card.req)}</div>
     <div class="programBonus">粉丝 ${card.fans===null?"未知":"+"+number(card.fans)}　积分 ${card.pts===null?"未知":"+"+number(card.pts)}<br>主持人总加成　${E.dims.map((d,j)=>d+" +"+(card.common[j]+card.extra[j])).join("　")}</div>`;
   $("todayNumbers").innerHTML=detail(o,z);

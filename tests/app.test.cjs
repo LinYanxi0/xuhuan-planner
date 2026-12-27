@@ -146,13 +146,71 @@ test("压力达到 100 前阻止排班，约会提前减压只结算一次",()=>
 });
 test("专长只按参播者相加，团队奖励一次，主持人另拿额外加成",()=>{
   const o=E.initial();o.sim.shows=[E.card(2)];o.sim.limit=1;
-  assert.equal(E.plan(o),null);
+  const skipped=E.plan(o)[0];assert.equal(skipped.L,0);
+  assert.equal(E.calc(o,skipped).fans,0);assert.match(E.rules(o).offReason,/还差/);
   o.sim.limit=2;o.sim.shows[0].host=2;
   const z=E.plan(o)[0],r=E.calc(o,z);
   assert.equal(z.anchor,2);assert.equal(r.rows[2].live[2],57);
   assert.equal(r.rows.filter(v=>v.live[2]===23).length,1);
   assert.equal(r.fans,6076);assert.equal(r.pts,198);
   assert.equal(Programs.presets.filter(c=>c.title==="外卖判官").length,2);
+});
+test("手动指定三人休息一人练感知，零直播仍能锁定、转移、结算和重排",()=>{
+  for(const detailed of [false,true])for(const day of [1,2,9,10]){
+    const o=E.initial();o.cores=[1,2];o.p=[90,89,43,70];o.pins=[0,0,2,0];o.day=day;
+    o.sim.fans=8500;o.sim.pts=220;o.sim.fanAdd=50;o.sim.ptAdd=17;o.sim.sense=480;
+    if(detailed)o.sim.shows=[E.card(1),E.card(2)];
+    else o.s="20";
+    const plans=E.plan(o),z=plans[0],gain=E.calc(o,z);
+    assert.equal(E.rules(o).why,"");assert.equal(z.L,0);assert.equal(z.T,4);
+    assert.deepEqual(z.day,[60,59,73,40]);assert.deepEqual(E.actions(z,o,o.pins),o.pins);
+    assert.deepEqual(gain.rows[2].tr,[20,18,39]);assert(!gain.rows.some(r=>r.live.some(Boolean)));
+    assert.equal(gain.fans,0);assert.equal(gain.pts,0);
+    const night=Share.decode(Share.encode(E.lock(o,plans),E),E);
+    assert(E.valid(night));assert.equal(night.program,-1);assert.equal(night.anchor,-1);
+    const recovered=E.plan(night)[0];assert.equal(recovered.L,0);assert.deepEqual(recovered.actual,z.day);
+    const s=E.apply(night,recovered);
+    assert.deepEqual([s.fans,s.pts,s.fanAdd,s.ptAdd,s.sense],[8500,220,50,17,519]);
+    if(!(day%2))night.match=true;
+    const next=E.advance(night,recovered,true);assert(E.valid(next));
+    if(day===10){assert(next.complete);continue}
+    assert.deepEqual(next.p,E.after(recovered.end,day%2===0));
+    assert.deepEqual(next.sim.people[2].earned,[20,18,39]);assert(E.plan(next)[0].L);
+  }
+});
+test("晨压、专长、主持人限制可以停播，提前约会能解锁场次时优先开播",()=>{
+  for(const detailed of [false,true]){
+    const o=E.initial();o.p=[95,83,80,99];
+    if(detailed)o.sim.shows=[{...E.card(1),host:0}];
+    const idle=E.plan(o)[0];assert.equal(idle.L,0);assert.deepEqual(idle.day,[65,53,50,69]);
+    o.date=true;o.before=false;assert.equal(E.plan(o)[0].L,0);
+    o.before=true;const plan=E.plan(o);assert(plan[0].L);assert(!E.rules(o).offReason);
+    if(detailed){assert.equal(plan[0].dated,0);assert.equal(plan[0].L,1)}
+    assert(E.valid(E.lock(o,plan)));
+  }
+  const o=E.initial();o.p=[80,0,0,0];o.sim.shows=[{...E.card(1),host:0},E.card(2)];o.sim.selected=0;
+  assert.equal(E.plan(o)[0].L,0);o.sim.selected=-1;assert.equal(E.plan(o)[0].program,1);
+  o.sim.selected=0;o.pins[1]=4;assert.equal(E.plan(o),null);assert(E.rules(o).why);
+  assert.equal(E.plan(E.setNoStream(o,true))[0].L,0);
+});
+test("今日不开播不沿用参播预排，不丢候选和手动训练，次日恢复自动",()=>{
+  for(const detailed of [false,true]){
+    const o=E.initial();o.pins=[5,4,0,2];o.k=2;
+    if(detailed)o.sim.shows=[E.card(1)];
+    const off=E.setNoStream(o,true);
+    assert.deepEqual(off.pins,[1,-1,0,2]);assert.deepEqual(o.pins,[5,4,0,2]);
+    const decoded=Share.decode(Share.encode(off,E),E);
+    const plans=E.plan(decoded);assert.equal(plans[0].L,0);assert.equal(plans[0].T&13,9);
+    assert(E.plan(E.setNoStream(decoded,false))[0].L);assert.deepEqual(off.sim.shows,o.sim.shows);
+    const night=E.lock(decoded,plans);night.eve.actual=[45,12,3,22];night.eve.mode=1;night.eve.lucky=0;
+    const shifted=E.advance(night,E.plan(night)[0]);
+    assert.deepEqual(shifted.p,[20,2,0,12]);assert(!shifted.noStream);assert(E.plan(shifted)[0].L);
+    assert.equal(E.plan(E.setNoStream(shifted,true))[0].L,0);
+    assert(!E.valid({...night,program:0,anchor:1}));
+    assert(!E.valid({...off,noStream:1}));
+    off.p[0]=70;assert.equal(E.plan(off),null);assert.match(E.rules(off).why,/100/);
+    off.p[0]=0;off.ban[0]=1;assert.equal(E.plan(off),null);assert.match(E.rules(off).why,/禁训/);
+  }
 });
 test("手动指定、额外属性、位置和主持人随角色移动",()=>{
   const o=E.initial();o.sim.shows=[E.card(1)];o.sim.shows[0].host=0;

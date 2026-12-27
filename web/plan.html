@@ -94,7 +94,10 @@
           <button class="textbtn" id="clearPins" type="button" hidden>全部恢复自动</button>
         </div>
         <div class="datePanel" id="dateArea">
-          <label class="checkDate"><input id="date" type="checkbox"><b>今日触发约会</b><span>一人 −20</span></label>
+          <div class="dayOptions">
+            <label class="checkDate"><input id="noStream" type="checkbox"><b>今日不开播</b><span>仅限今天</span></label>
+            <label class="checkDate"><input id="date" type="checkbox"><b>今日触发约会</b><span>一人 −20</span></label>
+          </div>
           <div id="goDate" hidden><div class="both"><div><label for="dateWhen">约会时间</label><select id="dateWhen"><option value="before">行动前抵扣</option><option value="after">行动后减压</option></select></div><div><label for="dateWho">约会对象</label><select id="dateWho"></select></div></div>
             <p class="helper" id="dateInfo">行动前约会可以先减 20 再检查压力。</p>
           </div>
@@ -134,7 +137,8 @@
         <p>发生随机事件后，优先保留下次直播和核心训练机会，再比较可训练人数、最高压力与总压力。抽取结果揭晓前，夜聊大会仅按保底减压推荐。禁训默认按两个自然日计算，比赛日也计入，可在队员设置里校正。</p>
         <p>晨压加上白天行动必须小于 100。优先开你选的最高档，人数压力不允许时尝试降档。若当天并没开放该档，请按实际选项调整。</p>
         <p>快捷模式按直播规模和训练份数估算。填写具体直播后，按唱歌、跳舞、游戏、杂谈逐项相加，只有满足全部要求的组合才参选。主持人也获得参与者加成。每位队员的训练增量可独立调整。</p>
-        <p>优先保证直播可行并补足已知门槛，再比较核心意志、下一轮余力和收益。按当前轮剩余的养成日预排，最后一轮不为下轮留压力。次日未知直播增量不计入预估。</p>
+        <p>优先安排可行的直播。无人可参播或没有满足要求的场次时，照常安排训练和休息。游戏事件导致无法开播时，可勾选「今日不开播」。已指定的直播会取消，组合行动保留训练，只直播的队员恢复自动。下一养成日重新判断。</p>
+        <p>再比较已知门槛、核心意志、下一轮余力和收益。按当前轮剩余的养成日预排，最后一轮不为下轮留压力。次日未知直播增量不计入预估。</p>
         <p>白天开始时可导入四人整队图，识别名称、意志、逻辑、感知和四项直播专长。整队图没有压力，首次导入默认 0，之后按姓名保留晨压。个人详情图仍读取图中的压力。</p>
         <p>各项训练的初始增量来自截图，仅用于估算。等级参考来自数字与圆环进度。只有在比赛条件中填入门槛或采用推算值后，才会按它排班。角色星级与芯盒星数、购买次数与持有张数分别记录。</p>
       </details>
