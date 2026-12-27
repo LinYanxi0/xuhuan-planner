@@ -41,10 +41,11 @@ function makeDataUI({E,$,esc,readState,commit,go,reset,note}){
    <div class="miniLine"><b>当前属性 · ${draft.phase?"今日行动前":"晨间"}</b>${isEast?btn("east","填入示例属性"):""}</div>
    ${vector("base",E.dims,p.v)}
    <p class="helper" id="levelNote">${isEast?"示例属性为意志 E 113、逻辑 D− 235、感知 F+ 55，压力 40。这里只填属性。":"只填写已知数值。压力可在白天安排中修改。"}</p>
-   <div class="miniLine"><b>单次训练增量</b>${btn("restoreRates","恢复参考值")}</div>
+   <div class="miniLine rateHeading"><b>单次训练增量</b><div>${btn("importRates","识别训练截图")} ${btn("restoreRates","恢复参考值")}</div></div>
+   <p class="helper rateTip">可直接粘贴或拖入 ${esc(slot)} 的训练截图。支持 1～3 行，每行请保留三个属性格和绿色底色。</p>
    <div class="rates"><span>项目</span>${E.dims.map(v=>"<span>"+v+"</span>").join("")}
    ${E.kinds.map((k,r)=>`<b>${k}</b>`+p.t[r].map((v,j)=>`<div class="${r===j?'keycell':''}">${input("rate"+r+j,v,999999,"0")}</div>`).join("")).join("")}</div>
-   <p class="helper">默认增量只作参考。各人可分别调整九项增量，留空记 0。</p>
+   <p class="helper" id="rateInfo" role="status">默认增量仅供参考。可逐格修改，留空记 0。</p>
    ${btn("copyRates","将本人的训练增量复制给全队")}`;
    $("star").value=p.star??0;
    const sync=()=>{
@@ -52,6 +53,7 @@ function makeDataUI({E,$,esc,readState,commit,go,reset,note}){
      const v=vals("base",3);p.earned=p.earned.map((x,i)=>v[i]!==p.v[i]?0:x);p.v=v;
    };
    tabs(E.team(draft),sync);
+   $("importRates").onclick=()=>scanner.start("training");
    if(isEast)$("east").onclick=()=>[113,235,55].forEach((v,i)=>$("base"+i).value=v);
    $("restoreRates").onclick=()=>E.rates().forEach((r,i)=>r.forEach((v,j)=>$("rate"+i+j).value=v));
    $("copyRates").onclick=()=>{if(!save())return;sync();for(const q of s.people)q.t=E.copy(p.t);msg("已在草稿中更新四人的训练增量。")};
@@ -181,7 +183,18 @@ function makeDataUI({E,$,esc,readState,commit,go,reset,note}){
  $("edForm").onsubmit=ev=>{ev.preventDefault();if(save()&&op())finish()};
  $("edClose").onclick=$("edCancel").onclick=()=>$("editor").close();
  $("profileEdit").onclick=()=>open("profile");$("editGoals").onclick=()=>open("goal");$("editStreams").onclick=()=>open("stream");
- const scanner=screenshotInput({E,$,readState,commit,open,note,fromEditor:(o,i)=>{
+ function trainingTarget(){
+   if(kind!=="profile")return null;
+   const name=E.team(draft)[index];
+   return {name,previous:E.kinds.map((_,i)=>vals("rate"+i,3,0)),
+     fill(rows){
+       for(const {kind,values} of rows)values.forEach((v,j)=>$("rate"+kind+j).value=v);
+       $("rateInfo").textContent=`已填入 ${name} 的 ${rows.length} 项训练。点击「保存设置」后生效。`;
+       $("rateInfo").classList.add("green");
+       $("rateInfo").scrollIntoView({block:"nearest"});
+     }};
+ }
+ const scanner=screenshotInput({E,$,readState,commit,open,note,trainingTarget,fromEditor:(o,i)=>{
    if(kind!=="stream"){note("请在今日直播面板里粘贴截图");return null}
    if(o){draft=o;index=i;streamEditor();$("editor").scrollTop=0;return}
    if(!save())return null;

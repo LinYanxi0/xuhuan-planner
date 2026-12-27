@@ -328,7 +328,7 @@ function initNight(){
   $("teamClose").onclick=$("cancelTeam").onclick=()=>$("roster").close();
   $("saveTeam").onclick=()=>{
     const order=Array.from($("teamFields").children,node=>+node.dataset.slot);
-    const team=order.map(i=>$("name"+i).value.trim()),notes=order.map(i=>$("note"+i).value.trim());
+    const team=order.map(i=>E.playerName($("name"+i).value.trim())),notes=order.map(i=>$("note"+i).value.trim());
     if(!E.validTeam(team,!!state.forming)){$("teamError").textContent=state.forming?"已选队员的名字不能重复，每个名字最多 20 个字符。":"请为四名队员填写不同的名字，每个名字最多 20 个字符。";return}
     push();
     E.remap(state,order);
@@ -368,7 +368,7 @@ function openTeam(focusSlot){
     input.placeholder="可自定义名字";
     input.value=num(i);list.value=E.roster.includes(num(i))?num(i):"";
     list.onchange=()=>{if(list.value)input.value=list.value;else{input.focus();input.select()}};
-    input.oninput=()=>{list.value=E.roster.includes(input.value)?input.value:""};
+    input.oninput=()=>{const name=E.playerName(input.value);list.value=E.roster.includes(name)?name:""};
     $("note"+i).value=state.notes?.[i]||"";
     $("ban"+i).value=state.ban?.[i]||0;$("ban"+i).disabled=!!state.phase;
   }

@@ -466,6 +466,10 @@ dialog textarea{height:95px;font-family:var(--mono);font-size:.89rem}
 .rates span{color:var(--muted)}
 .rates .keycell input{border-color:#467767;color:var(--green);background:#193631}
 .rates input{text-align:center}
+.rateHeading{border-top:1px solid var(--edge);padding-top:16px}
+.rateHeading #restoreRates{color:#c2cce1;background:var(--soft);border-color:#364155}
+#edBody .rateTip{margin:0 0 11px;color:var(--muted);font-size:.875rem;overflow-wrap:anywhere}
+#edBody #rateInfo{margin:10px 0;overflow-wrap:anywhere}
 #copyRates{margin-top:12px}
 #edTabs{display:flex;gap:6px;flex-wrap:wrap;margin:11px 0 14px}
 .tabdata{background:var(--soft);border:1px solid var(--edge);border-radius:9px;color:#c6d1e6;padding:8px 14px;overflow-wrap:anywhere;font-size:.91rem}
@@ -579,6 +583,15 @@ article.omit .scanCard{opacity:.5}
 .scanData input,.scanData select{color:var(--text);padding-block:6px;margin-top:3px}
 .scanData input{padding-inline:8px}
 .scanCombined{color:var(--green)}
+#scanReview .trainingRow{margin-block:10px;padding:12px 15px}
+#scanReview .trainingRow .scanHead{padding:0;border:0;margin-bottom:8px}
+.trainingRow .scanHead label{font-weight:600}
+.trainingRow .scanCard{align-items:center;gap:12px 20px}
+.trainingRow .scanImage{position:static}
+.trainingRow .scanImage canvas{border-radius:6px}
+.trainingRow input.uncertain{border-color:var(--amber)}
+.trainingRow .helper{margin:6px 0 0;color:var(--muted)}
+#scanHint,#scanStatus{overflow-wrap:anywhere}
 @media(max-width:720px){
  .scanOpen{gap:10px;padding:14px}
  .scanOpen b{font-size:1rem}

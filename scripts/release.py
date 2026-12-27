@@ -15,7 +15,7 @@ OUTPUT = ROOT / "release"
 PORTABLE = "虚环养成助手.html"
 WEB = (
     "index.html plan.html logo.svg site.css engine.js growth.js catalog.js "
-    "title-reader.js scan.js strokes.js overview.js player-features.js review.js "
+    "title-reader.js scan.js strokes.js overview.js training.js player-features.js review.js "
     "daily.js data-ui.js transfer.js site.js _headers"
 ).split()
 SOURCES = [

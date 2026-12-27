@@ -1,8 +1,14 @@
 "use strict";
 const Engine=(()=>{
   const letters="ABCD",bits=[1,2,4,8],I=[0,1,2,3],num=Array.from({length:16},(_,x)=>bits.filter(b=>b&x).length);
-  const roster=["星瞳","永雏塔菲","七海","恬豆发芽了","白神遥","东爱璃","Lulu","扇宝","宣小纸不怕火","雪糕","伊万酱哒油","早稻叽","折原露露"];
-  const team=o=>o?.team||roster.slice(0,4);
+  const roster=["星瞳","永雏塔菲","七海","恬豆发芽了","白神遥","东爱璃","雫るる","扇宝","宣小纸不怕火","雪糕","伊万酱哒油","早稻叽","折原露露"];
+  const playerName=v=>/^(?:lulu|雫るる(?:[ _-]?lulu)?)$/i.test(v.normalize("NFKC").trim())?"雫るる":v;
+  function team(o){
+    if(!o?.team)return roster.slice(0,4);
+    const names=o.team.map(playerName);
+    // Keep both slots intact if a legacy save already used both spellings.
+    return new Set(names).size===new Set(o.team).size?names:o.team;
+  }
   const tag=(x,o)=>I.filter(i=>bits[i]&x).map(i=>team(o)[i]).join("、")||"—";
   const zeros=()=>[0,0,0,0];
   const banned=ban=>I.reduce((mask,i)=>mask|(ban?.[i]>0?bits[i]:0),0);
@@ -284,6 +290,6 @@ const Engine=(()=>{
       (!o.phase||(!rules(o).why&&(o.lock.L&rules(o).fixed)===rules(o).live&&(o.lock.T&rules(o).fixed)===rules(o).training&&!(o.lock.flip&rules(o).fixed)))&&
       (!o.preview||ready(o.preview));
   }
-  return {letters,bits,I,core,leaders,isCore,setLeader,remap,num,allowed,tag,act,calendar,chat,initial,advance,gain,plan,after,compact,lock,valid,clean,sample,pair,automatic,actions,rules,labels,pressure,roster,team,validTeam,evening,settle,forecast};
+  return {letters,bits,I,core,leaders,isCore,setLeader,remap,num,allowed,tag,act,calendar,chat,initial,advance,gain,plan,after,compact,lock,valid,clean,sample,pair,automatic,actions,rules,labels,pressure,roster,team,playerName,validTeam,evening,settle,forecast};
 })();
 if(typeof module!=="undefined")module.exports=Engine;

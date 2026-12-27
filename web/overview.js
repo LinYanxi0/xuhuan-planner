@@ -235,9 +235,11 @@ const OverviewScan=(()=>{
    if(lines.length!==3||lines.some((v,i)=>Math.abs(v-r.y-(67.8+38.3*i)*r.s)>6*r.s))return null;
    const left=[],right=[];
    for(const mid of lines){
-     let a=Math.floor(r.x-15*r.s),b=Math.ceil(r.x+323*r.s),y=Math.floor(mid);
-     while(a<sample&&!strip(a,y))a++;
-     while(b>sample&&!strip(b,y))b--;
+     // Start inside the card. A resized black frame can leave a single
+     // gray pixel outside the actual stat strip and skew the name crop.
+     let a=Math.round(r.x-12*r.s),b=Math.round(r.x+318*r.s),y=Math.floor(mid);
+     while(a<sample&&!(strip(a,y)&&strip(a+1,y)))a++;
+     while(b>sample&&!(strip(b,y)&&strip(b-1,y)))b--;
      left.push(a);right.push(b+1);
    }
    const edge=median(right),s=(edge-median(left))/315.5;

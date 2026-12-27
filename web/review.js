@@ -1,14 +1,20 @@
 "use strict";
-function screenshotInput({E,$,readState,commit,open,note,fromEditor}){
+function screenshotInput({E,$,readState,commit,open,note,trainingTarget,fromEditor}){
   const modal=$("scanReview"),list=$("scanItems"),button=$("scanApply");
   const originalHint=$("scanHint").textContent;
-  let playerRefs=null,mode="auto";
+  let playerRefs=null,mode="auto",training=null;
   function switchMode(next){
     mode=next;
-    const isPlayer=mode==="player";
+    const isPlayer=mode==="player",isTraining=mode==="training";
+    $("scanConfig").hidden=isPlayer||isTraining;$("playerNote").hidden=!isPlayer;
+    if(isTraining){
+      $("scanTitle").textContent="识别训练增量";
+      $("scanHint").textContent=`当前队员为 ${training.name}。请保留每行的意志、逻辑、感知和绿色格。只填入勾选的训练，其他数值不变。`;
+      $("scanManual").textContent="返回编辑";
+      return;
+    }
     $("scanTitle").textContent=isPlayer?"导入队员总览":mode==="auto"?"识别截图":"识别直播截图";
     $("scanHint").textContent=isPlayer?"可直接粘贴一张四人总览，或逐人导入详情图。整队图请保留姓名、直播专长图标和三行属性。确认前都可以修改。":originalHint;
-    $("scanConfig").hidden=isPlayer;$("playerNote").hidden=!isPlayer;
     $("scanManual").textContent=editing?"返回编辑":isPlayer?"手动录入属性":"手动填写";
     if(!isPlayer)$("broadcastNames").replaceChildren(...Programs.titles().map(t=>new Option(t,t)));
     if(source?.forming&&isPlayer){
@@ -21,6 +27,14 @@ function screenshotInput({E,$,readState,commit,open,note,fromEditor}){
   const count=()=>items.filter(x=>x.keep.checked).length;
   function status(){
     const n=count();
+    if(mode==="training"){
+      const incomplete=items.some(row=>row.keep.checked&&row.inputs.some(q=>!q.validity.valid));
+      button.disabled=!!active||!n||incomplete;
+      button.textContent=n?`填入 ${n} 项训练`:"填入训练增量";
+      const line=items.length?`已选 ${n} / 3 项训练`:"请选择或粘贴训练截图";
+      $("scanStatus").textContent=active?"正在识别训练增量…":[training.name,line,incomplete?"请补全选中的增量":null,...messages.slice(-1)].filter(Boolean).join(" · ");
+      return;
+    }
     if(mode==="player"){
       const chosen=items.filter(x=>x.keep.checked).map(x=>x.parse());
       const slots=new Set(chosen.map(x=>x.slot)),names=new Set(chosen.map(x=>x.name));
@@ -49,7 +63,9 @@ function screenshotInput({E,$,readState,commit,open,note,fromEditor}){
     if(o.phase||o.match||o.complete){note("请在白天行动前导入截图");return false}
     editing=$("editor").open;
     if([...document.querySelectorAll("dialog[open]")].some(d=>d.id!=="editor"))return false;
-    source=editing?fromEditor():o;
+    training=editing?trainingTarget():null;
+    if(requested==="training"&&!training)return false;
+    source=editing&&!training?fromEditor():o;
     if(!source)return false;
     const n=source.sim.shows.length;
     ++epoch;active=0;items=[];messages=[];list.replaceChildren();
@@ -60,7 +76,7 @@ function screenshotInput({E,$,readState,commit,open,note,fromEditor}){
     $("scanLimit").value=source.sim.limit;
     $("preservePins").checked=false;
     $("keepPinLabel").hidden=!(source.pins||[]).some(i=>i>=0);
-    switchMode(source.forming||source.directMatch?"player":editing?"stream":requested);
+    switchMode(training?"training":source.forming||source.directMatch?"player":editing?"stream":requested);
     status();modal.showModal();modal.scrollTop=0;return true;
   }
   function draw(sourceCanvas,r){
@@ -99,9 +115,9 @@ function screenshotInput({E,$,readState,commit,open,note,fromEditor}){
     wrap.oninput=update;items.push({keep,parse,inputs,remember:wrap.querySelector(".rememberCard"),original,signature:r.signature});list.append(wrap);update();
   }
   const aliases=new Map([["东爱璃Lovely","东爱璃"],["雪糕cheese","雪糕"],["塔菲","永雏塔菲"],["七海Nana7mi","七海"]]);
-  const canon=n=>aliases.get(n)||n;
+  const canon=n=>aliases.get(n)||E.playerName(n);
   function drawPlayer(sourceCanvas,r,suggested=-1){
-    const {box,actor,pressure,attrs,warnings,preview}=r,names=E.team(source);
+    const {box,pressure,attrs,warnings,preview}=r,names=E.team(source),actor=E.playerName(r.actor);
     const prior=names.findIndex(n=>n&&canon(n)===actor);
     const used=items.filter(row=>row.keep.checked).map(row=>row.parse().slot);
     const target=prior>=0?prior:suggested>=0?suggested:names.findIndex((n,i)=>!n&&!used.includes(i));
@@ -153,7 +169,7 @@ function screenshotInput({E,$,readState,commit,open,note,fromEditor}){
       revert.hidden=!touched.size;
       skillInputs.forEach((q,i)=>q.classList.toggle("changedSkill",touched.has(i)));
     };
-    const parse=()=>({slot:+sel.value,name:name.value.trim(),v:inputs.slice(0,3).map(n=>n.valueAsNumber),p:inputs[3].valueAsNumber,
+    const parse=()=>({slot:+sel.value,name:E.playerName(name.value.trim()),v:inputs.slice(0,3).map(n=>n.valueAsNumber),p:inputs[3].valueAsNumber,
       skill:skillInputs.map(q=>q.validity.badInput?NaN:q.value===""?null:q.valueAsNumber)});
     const update=()=>{
       syncSkills();
@@ -202,6 +218,37 @@ function screenshotInput({E,$,readState,commit,open,note,fromEditor}){
     if(!E.valid(dated)){messages.push("姓名或数值不正确，请核对。");status();return}
     modal.close();commit(dated);note("已导入 "+rows.length+" 人 · 关卡第 "+E.currentDate(dated)+" 天");
   }
+  function drawTraining(sourceCanvas,{kind,values,check,box}){
+    const wrap=document.createElement("article");
+    wrap.className="scanItem trainingRow";
+    const uncertain=E.dims.filter((_,j)=>check[j]);
+    wrap.innerHTML=`<div class="row scanHead"><label><input type="checkbox" checked>${E.kinds[kind]}</label>
+      <span class="${uncertain.length?"yellow":"green"}">${uncertain.length?"请核对"+uncertain.join("、"):"已识别"}</span></div>
+      <div class="scanCard"><div class="scanImage"><canvas aria-label="${E.kinds[kind]}原图"></canvas></div>
+      <div class="scanData"><div class="numGrid cols3">${E.dims.map((v,j)=>num(v,values[j],999999)).join("")}</div>
+      <div class="helper">原增量　${training.previous[kind].join(" / ")}</div></div></div>`;
+    const canvas=wrap.querySelector("canvas");
+    canvas.width=600;canvas.height=Math.round(canvas.width*box.h/box.w);
+    canvas.getContext("2d").drawImage(sourceCanvas,box.x,box.y,box.w,box.h,0,0,canvas.width,canvas.height);
+    const keep=wrap.querySelector('input[type="checkbox"]'),inputs=[...wrap.querySelectorAll('input[type="number"]')];
+    inputs.forEach((q,j)=>{
+      q.required=true;q.setAttribute("aria-label",E.kinds[kind]+E.dims[j]+"增量");
+      q.classList.toggle("uncertain",check[j]);q.oninput=()=>q.classList.remove("uncertain");
+    });
+    const parse=()=>({kind,values:inputs.map(q=>q.valueAsNumber)});
+    // Only one value per training type. Keep earlier crops available for comparison.
+    const same=items.filter(row=>row.kind===kind);
+    if(same.length)messages.push("同类训练只能勾选一行");
+    items.push({kind,keep,inputs,parse,wrap});
+    const choose=()=>{
+      for(const row of items)if(row.kind===kind){
+        if(keep.checked&&row.keep!==keep)row.keep.checked=false;
+        row.wrap.classList.toggle("omit",!row.keep.checked);
+      }
+      status();
+    };
+    keep.onchange=choose;wrap.oninput=status;list.append(wrap);choose();
+  }
   async function add(fileList){
     const files=[...fileList].filter(v=>v&&v.type.startsWith("image/"));
     if(!files.length||!start("auto"))return;
@@ -218,8 +265,16 @@ function screenshotInput({E,$,readState,commit,open,note,fromEditor}){
           canvas.width=Math.round(scale*bitmap.width);canvas.height=Math.round(scale*bitmap.height);
           const ctx=canvas.getContext("2d",{willReadFrequently:true});
           ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
-          refs=refs||StreamScan.unpack(StreamStrokes);
           const data=ctx.getImageData(0,0,canvas.width,canvas.height);
+          if(mode==="training"){
+            playerRefs=playerRefs||StreamScan.unpack(PlayerFeatures);
+            const rows=TrainingScan.recognize(data,playerRefs);
+            messages=rows.length?[]:["未读到完整训练行，请保留三格和下方属性名"];
+            rows.forEach(row=>drawTraining(canvas,row));
+            canvas.width=canvas.height=1;
+            continue;
+          }
+          refs=refs||StreamScan.unpack(StreamStrokes);
           let lineup=[];
           if(mode!=="stream"){
             playerRefs=playerRefs||StreamScan.unpack(PlayerFeatures);
@@ -228,10 +283,10 @@ function screenshotInput({E,$,readState,commit,open,note,fromEditor}){
           if(lineup.length){
             switchMode("player");
             const names=E.team(source),reserved=new Set(items.filter(a=>a.keep.checked).map(a=>a.parse().slot));
-            for(const row of lineup)if(row.actor)reserved.add(names.findIndex(n=>n&&canon(n)===row.actor));
+            for(const row of lineup)if(row.actor)reserved.add(names.findIndex(n=>n&&canon(n)===canon(row.actor)));
             for(const row of lineup){
               let slot=-1;
-              if(row.board&&!names.some(n=>n&&canon(n)===row.actor)){
+              if(row.board&&!names.some(n=>n&&canon(n)===canon(row.actor))){
                 slot=E.I.find(i=>!reserved.has(i)&&!names[i])??E.I.find(i=>!reserved.has(i))??-1;
                 if(slot>=0)reserved.add(slot);
               }
@@ -260,7 +315,7 @@ function screenshotInput({E,$,readState,commit,open,note,fromEditor}){
       }
     }finally{if(epoch===id){active--;status()}}
   }
-  modal.addEventListener("close",()=>{if(modal.open)return;epoch++;items=[];list.replaceChildren();source=null;active=0});
+  modal.addEventListener("close",()=>{if(modal.open)return;epoch++;items=[];list.replaceChildren();source=null;training=null;active=0});
   $("playersOpen").onclick=()=>start("player");
   $("scanOpen").onclick=()=>start("stream");$("scanClose").onclick=()=>modal.close();
   $("scanFile").onchange=e=>{const all=[...e.target.files];e.target.value="";add(all)};
@@ -277,6 +332,10 @@ function screenshotInput({E,$,readState,commit,open,note,fromEditor}){
     const selected=items.filter(row=>row.keep.checked);
     if(!selected.length)return;
     for(const row of selected)for(const q of row.inputs)if(!q.reportValidity())return;
+    if(mode==="training"){
+      const rows=selected.map(row=>row.parse()),target=training;
+      modal.close();target.fill(rows);return;
+    }
     if(mode==="player"){savePlayers(selected);return}
     const fresh=E.copy(source),s=fresh.sim;
     const incoming=selected.map(row=>row.parse()),kept=$("keepCards").checked?s.shows:[];

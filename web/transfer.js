@@ -14,6 +14,7 @@ const Transfer=(()=>{
    if(o.forming===true)result.forming=true;
    if(o.complete)result.complete={win:o.complete.win};
    result.notes=["","","",""];
+   if(result.team)result.team=E.team(o);
    if(!custom&&result.team)result.team=result.team.map((v,i)=>!v||E.roster.includes(v)||v==="塔菲"?v:"队员 "+(i+1));
    for(const key of ["lock","preview"])if(o[key])result[key]=pick(o[key],"L T h flip");
    if(o.eve)result.eve=pick(o.eve,"actual mode target lucky date pick");

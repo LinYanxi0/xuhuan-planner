@@ -88,6 +88,7 @@ const Growth=(base=>{
    return finishRoster(fresh);
  }
  function upgrade(o){
+  if(o.team)o.team=team(o);
   if(!o.sim)o.sim=blank(team(o));
   if(!o.cores)o.cores=[0,1];
   if(o.before===undefined)o.before=!o.phase;

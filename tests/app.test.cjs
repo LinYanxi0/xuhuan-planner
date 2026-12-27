@@ -5,6 +5,59 @@ const E=require("../web/growth.js");
 const Share=require("../web/transfer.js");
 const Programs=require("../web/catalog.js");
 
+test("雫るる与旧名 Lulu 共用队员位置和数值，其他自定义姓名保持原样",()=>{
+  const o=E.initial();o.team[2]="Lulu";o.p[2]=54;o.cores=[2,0];o.sim.people[2].t[1]=[25,52,19];
+  assert(E.roster.includes("雫るる")&&!E.roster.includes("Lulu"));
+  for(const name of ["lulu","LULU","Ｌｕｌｕ","雫るる","雫るるLulu"])assert.equal(E.playerName(name),"雫るる");
+  for(const name of ["折原露露","Lulu的猫","露露"])assert.equal(E.playerName(name),name);
+  for(const custom of [true,false])assert.equal(Share.decode(Share.encode(o,E,custom),E).team[2],"雫るる");
+  const expected=E.copy(o);expected.team[2]="雫るる";
+  assert.deepEqual(E.upgrade(o),expected);
+  const both=E.copy(o);both.team[1]="Lulu";
+  assert.deepEqual(E.team(both),both.team);
+  assert(!E.validTeam(both.team.map(E.playerName)));
+  const features=require("../web/player-features.js");
+  assert(features.names3.some(([key,hex])=>key==="雫るる"&&hex.length===48*17));
+});
+
+// Synthesize only the three colored fields from the existing stroke features.
+function trainingFields(kind,values){
+  const data=require("../web/player-features.js"),width=524,height=146;
+  const img={width,height,data:new Uint8ClampedArray(width*height*4)};
+  const pixel=(x,y,c)=>img.data.set([...c,255],4*(y*width+x));
+  function stamp(hex,n,m,cx,cy,w,h){
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      const v=hex[Math.floor(y*m/h)*n+Math.floor(x*n/w)];
+      if(parseInt(v,16)>=7)pixel(Math.round(cx-w/2+x),Math.round(cy-h/2+y),[60,60,60]);
+    }
+  }
+  for(let j=0;j<3;j++){
+    const cx=93+j*169;
+    for(let x=cx-80;x<cx+80;x++)for(let y=16;y<130;y++)pixel(x,y,j===kind?[226,254,157]:[254,254,254]);
+    stamp(data.tags.find(([k])=>+k===j)[1],20,10,cx,102,54,27);
+    if(values[j]===null)continue;
+    const digits=String(values[j]),plus=cx-1-11*digits.length;
+    for(let y=-8;y<=8;y++)for(let x=-8;x<=8;x++)
+      if(Math.abs(x)<3||Math.abs(y)<3)pixel(plus+x,60+y,[60,60,60]);
+    [...digits].forEach((d,i)=>stamp(data.numeric.find(([k])=>k===d)[1],12,15,plus+22*(i+1),56.5,22,26));
+  }
+  return img;
+}
+
+test("单行训练按绿色格区分项目，识别不同位数，缺失值不当作零",()=>{
+  const training=require("../web/training.js"),scan=require("../web/scan.js");
+  const model=scan.unpack(require("../web/player-features.js"));
+  const rows=[[71,24,23],[25,52,19],[22,18,40],[103,0,9],[7,null,106]];
+  for(const [index,values] of rows.entries()){
+    const kind=index%3,hits=training.recognize(trainingFields(kind,values),model);
+    assert.equal(hits.length,1);assert.equal(hits[0].kind,kind);
+    assert.deepEqual(hits[0].values,values);
+    if(values.includes(null))assert(hits[0].check[values.indexOf(null)]);
+  }
+  assert.deepEqual(training.recognize(trainingFields(-1,rows[0]),model),[]);
+  assert.deepEqual(training.recognize(trainingFields(0,[null,null,null]),model),[]);
+});
+
 test("关卡日历覆盖 1 至 5 轮，比赛日与养成日一一对应",()=>{
   for(let rounds=1;rounds<=5;rounds++){
     const o=E.initial();o.sim.rounds=rounds;
