@@ -20,20 +20,26 @@ test("雫るる与旧名 Lulu 共用队员位置和数值，其他自定义姓�
   assert(features.names3.some(([key,hex])=>key==="雫るる"&&hex.length===48*17));
 });
 
-// Synthesize only the three colored fields from the existing stroke features.
-function trainingFields(kind,values){
-  const data=require("../web/player-features.js"),width=524,height=146;
+// Synthetic fields and optional heading. No game screenshot is needed in CI.
+function trainingFields(kind,values,title=-1){
+  const marks=Array.isArray(kind)?kind:[kind],offset=title<0?0:64;
+  const data=require("../web/player-features.js"),width=524,height=146+offset;
   const img={width,height,data:new Uint8ClampedArray(width*height*4)};
-  const pixel=(x,y,c)=>img.data.set([...c,255],4*(y*width+x));
-  function stamp(hex,n,m,cx,cy,w,h){
+  const pixel=(x,y,c)=>img.data.set([...c,255],4*((y+offset)*width+x));
+  function stamp(hex,n,m,cx,cy,w,h,color=[60,60,60]){
     for(let y=0;y<h;y++)for(let x=0;x<w;x++){
       const v=hex[Math.floor(y*m/h)*n+Math.floor(x*n/w)];
-      if(parseInt(v,16)>=7)pixel(Math.round(cx-w/2+x),Math.round(cy-h/2+y),[60,60,60]);
+      if(parseInt(v,16)>=7)pixel(Math.round(cx-w/2+x),Math.round(cy-h/2+y),color);
     }
+  }
+  if(title>=0){
+    const hex=data.trainingTitles.find(([k])=>+k===title)[1];
+    for(let y=-offset;y<0;y++)for(let x=0;x<width;x++)pixel(x,y,[102,193,241]);
+    stamp(hex,28,14,126,-24,69,35,[255,255,255]);
   }
   for(let j=0;j<3;j++){
     const cx=93+j*169;
-    for(let x=cx-80;x<cx+80;x++)for(let y=16;y<130;y++)pixel(x,y,j===kind?[226,254,157]:[254,254,254]);
+    for(let x=cx-80;x<cx+80;x++)for(let y=16;y<130;y++)pixel(x,y,marks.includes(j)?[226,254,157]:[254,254,254]);
     stamp(data.tags.find(([k])=>+k===j)[1],20,10,cx,102,54,27);
     if(values[j]===null)continue;
     const digits=String(values[j]),plus=cx-1-11*digits.length;
@@ -44,7 +50,37 @@ function trainingFields(kind,values){
   return img;
 }
 
-test("单行训练按绿色格区分项目，识别不同位数，缺失值不当作零",()=>{
+test("多个绿色格按标题识别，裁掉标题后保留数字并等待选择，不按最大值猜测",()=>{
+  const training=require("../web/training.js"),scan=require("../web/scan.js");
+  const model=scan.unpack(require("../web/player-features.js"));
+  const gains=[[40,43,17],[13,36,36],[27,12,30]];
+  for(const kind of [2,0,1]){
+    const marks=[[0,1],[1,2],[0,2]][kind],values=gains[kind];
+    for(const title of [kind,-1]){
+      const hits=training.recognize(trainingFields(marks,values,title),model);
+      assert.equal(hits.length,1);assert.deepEqual(hits[0].values,values);
+      assert.equal(hits[0].kind,title);
+    }
+  }
+  assert.equal(training.recognize(trainingFields(1,gains[0],0),model)[0].kind,0);
+});
+
+test("既有手动安排使用游戏训练名，单练、直播加练和跨设备进度沿用对应增量",()=>{
+  assert.deepEqual(E.kinds,["体能训练","策略训练","表演训练"]);
+  assert.deepEqual(E.dims,["意志","逻辑","感知"]);
+  const matrix=[[40,43,17],[13,36,36],[27,12,30]];
+  for(const [i,code] of [1,3,2].entries())for(const live of [0,4]){
+    const o=E.initial();o.sim.people[0].t=matrix;o.pins[0]=code+live;
+    const state=Share.decode(Share.encode(o,E),E);
+    const plan=E.plan(state),day=plan[0],action=E.actions(day,state,state.pins)[0];
+    assert.equal(action,code+live);assert.equal(E.labels[action],(live?"直播＋":"")+E.kinds[i]);
+    assert.deepEqual(E.calc(state,day).rows[0].tr,matrix[i]);
+    const night=E.lock(state,plan);
+    assert.deepEqual(E.calc(night,E.plan(night)[0]).rows[0].tr,matrix[i]);
+  }
+});
+
+test("无标题的单行训练按单个绿色格区分项目，识别不同位数，缺失值不当作零",()=>{
   const training=require("../web/training.js"),scan=require("../web/scan.js");
   const model=scan.unpack(require("../web/player-features.js"));
   const rows=[[71,24,23],[25,52,19],[22,18,40],[103,0,9],[7,null,106]];
@@ -155,7 +191,7 @@ test("专长只按参播者相加，团队奖励一次，主持人另拿额外�
   assert.equal(r.fans,6076);assert.equal(r.pts,198);
   assert.equal(Programs.presets.filter(c=>c.title==="外卖判官").length,2);
 });
-test("手动指定三人休息一人练感知，零直播仍能锁定、转移、结算和重排",()=>{
+test("手动指定三人休息一人做表演训练，零直播仍能锁定、转移、结算和重排",()=>{
   for(const detailed of [false,true])for(const day of [1,2,9,10]){
     const o=E.initial();o.cores=[1,2];o.p=[90,89,43,70];o.pins=[0,0,2,0];o.day=day;
     o.sim.fans=8500;o.sim.pts=220;o.sim.fanAdd=50;o.sim.ptAdd=17;o.sim.sense=480;

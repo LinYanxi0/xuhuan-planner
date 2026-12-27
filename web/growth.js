@@ -1,7 +1,7 @@
 "use strict";
 const Growth=(base=>{
  const {I,bits,num,core,tag,team}=base;
- const skills=["唱歌","跳舞","游戏","杂谈"],dims=["意志","逻辑","感知"],kinds=["体能训练","策略训练","表演训练"];
+ const skills=["唱歌","跳舞","游戏","杂谈"],dims=["意志","逻辑","感知"];
  const examples=["东爱璃","早稻叽","雪糕","永雏塔菲"];
  const samples=[[1,1,0,3],[2,1,0,1],[0,0,1,1],[0,0,2,0]];
  const rates=()=>[[66,24,22],[23,52,19],[20,18,39]];
@@ -214,7 +214,7 @@ const Growth=(base=>{
   const s=o.sim,q=showOf(o,z),jobs=base.actions(z,o,o.pins);
   const rows=I.map(i=>{
     const p=s.people[i],t=jobs[i]&3;
-    const tr=t?p.t[[0,0,2,1][t]]:zeros(),live=zeros();
+    const tr=t?p.t[base.trainingKind(t)]:zeros(),live=zeros();
     if(has(z.L,i)){
       if(q)for(let j=0;j<3;j++)live[j]=q.common[j]+(z.anchor===i?q.extra[j]:0);
       else if(num[z.L]===o.k&&o.k===1&&o.s!=="?"){
@@ -396,6 +396,6 @@ const Growth=(base=>{
   if(o.sim&&o.day>=o.sim.rounds*2)return {...o,complete:{win}};
   return next(o,z,win);
  }
- return {...base,initial,dates,currentDate,setDate,setNoStream,clearRoster,finishRoster,upgrade,examples,samples,skills,dims,kinds,rates,card,goal,exampleGoal,roundTwo,roundThree,goalForRound,tiers,estimate,thresholds,gradeHint,slots,observed,person,blank,copy,valid,totalSkills,options,rules,forecastAction,showOf,calc,progress,plan,lock,apply,forecast:next,advance,adjusted,withoutDay,blankDay,changeUnits};
+ return {...base,initial,dates,currentDate,setDate,setNoStream,clearRoster,finishRoster,upgrade,examples,samples,skills,dims,rates,card,goal,exampleGoal,roundTwo,roundThree,goalForRound,tiers,estimate,thresholds,gradeHint,slots,observed,person,blank,copy,valid,totalSkills,options,rules,forecastAction,showOf,calc,progress,plan,lock,apply,forecast:next,advance,adjusted,withoutDay,blankDay,changeUnits};
 })(typeof module!=="undefined"?require("./engine.js"):Engine);
 if(typeof module!=="undefined")module.exports=Growth;

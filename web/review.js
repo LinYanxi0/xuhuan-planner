@@ -2,15 +2,21 @@
 function screenshotInput({E,$,readState,commit,open,note,trainingTarget,fromEditor}){
   const modal=$("scanReview"),list=$("scanItems"),button=$("scanApply");
   const originalHint=$("scanHint").textContent;
+  const member=$("trainingMember");
   let playerRefs=null,mode="auto",training=null;
   function switchMode(next){
     mode=next;
     const isPlayer=mode==="player",isTraining=mode==="training";
     $("scanConfig").hidden=isPlayer||isTraining;$("playerNote").hidden=!isPlayer;
+    $("trainingMemberField").hidden=!isTraining||editing;
     if(isTraining){
       $("scanTitle").textContent="识别训练增量";
-      $("scanHint").textContent=`当前队员为 ${training.name}。请保留每行的意志、逻辑、感知和绿色格。只填入勾选的训练，其他数值不变。`;
-      $("scanManual").textContent="返回编辑";
+      $("scanHint").textContent=(editing?"":"请先选择截图对应的队员。")+"请保留训练标题和三格属性。可在每行下拉框中核对训练类型，只填入勾选的行。";
+      $("scanManual").textContent=editing?"返回编辑":"取消";
+      if(!editing){
+        member.replaceChildren(new Option("请选择队员","-1"),...E.team(source).map((name,i)=>new Option(name,i)));
+        member.onchange=()=>{items.forEach(row=>row.updatePreview());status()};
+      }
       return;
     }
     $("scanTitle").textContent=isPlayer?"导入队员总览":mode==="auto"?"识别截图":"识别直播截图";
@@ -29,10 +35,12 @@ function screenshotInput({E,$,readState,commit,open,note,trainingTarget,fromEdit
     const n=count();
     if(mode==="training"){
       const incomplete=items.some(row=>row.keep.checked&&row.inputs.some(q=>!q.validity.valid));
-      button.disabled=!!active||!n||incomplete;
+      const missing=items.some(row=>row.keep.checked&&row.kind<0);
+      const name=editing?training.name:E.team(source)[+member.value];
+      button.disabled=!!active||!n||incomplete||missing||!name;
       button.textContent=n?`填入 ${n} 项训练`:"填入训练增量";
-      const line=items.length?`已选 ${n} / 3 项训练`:"请选择或粘贴训练截图";
-      $("scanStatus").textContent=active?"正在识别训练增量…":[training.name,line,incomplete?"请补全选中的增量":null,...messages.slice(-1)].filter(Boolean).join(" · ");
+      const line=items.length?`已选 ${n} 行`:"请选择或粘贴训练截图";
+      $("scanStatus").textContent=active?"正在识别训练增量…":[name||"待选队员",line,missing?"请选择训练类型":incomplete?"请补全选中的增量":null,...messages.slice(-1)].filter(Boolean).join(" · ");
       return;
     }
     if(mode==="player"){
@@ -222,31 +230,47 @@ function screenshotInput({E,$,readState,commit,open,note,trainingTarget,fromEdit
     const wrap=document.createElement("article");
     wrap.className="scanItem trainingRow";
     const uncertain=E.dims.filter((_,j)=>check[j]);
-    wrap.innerHTML=`<div class="row scanHead"><label><input type="checkbox" checked>${E.kinds[kind]}</label>
-      <span class="${uncertain.length?"yellow":"green"}">${uncertain.length?"请核对"+uncertain.join("、"):"已识别"}</span></div>
-      <div class="scanCard"><div class="scanImage"><canvas aria-label="${E.kinds[kind]}原图"></canvas></div>
+    wrap.innerHTML=`<div class="row scanHead"><div class="trainingPick"><input type="checkbox" checked>
+      <select aria-label="训练类型"><option value="-1" disabled>选择训练类型</option>${E.kinds.map((name,i)=>`<option value="${i}">${name}</option>`).join("")}</select></div>
+      <span></span></div>
+      <div class="scanCard"><div class="scanImage"><canvas></canvas></div>
       <div class="scanData"><div class="numGrid cols3">${E.dims.map((v,j)=>num(v,values[j],999999)).join("")}</div>
-      <div class="helper">原增量　${training.previous[kind].join(" / ")}</div></div></div>`;
+      <div class="helper"></div></div></div>`;
     const canvas=wrap.querySelector("canvas");
     canvas.width=600;canvas.height=Math.round(canvas.width*box.h/box.w);
     canvas.getContext("2d").drawImage(sourceCanvas,box.x,box.y,box.w,box.h,0,0,canvas.width,canvas.height);
     const keep=wrap.querySelector('input[type="checkbox"]'),inputs=[...wrap.querySelectorAll('input[type="number"]')];
+    const select=wrap.querySelector("select"),hint=wrap.querySelector(".scanHead>span");
+    select.value=kind;
     inputs.forEach((q,j)=>{
-      q.required=true;q.setAttribute("aria-label",E.kinds[kind]+E.dims[j]+"增量");
+      q.required=true;
       q.classList.toggle("uncertain",check[j]);q.oninput=()=>q.classList.remove("uncertain");
     });
-    const parse=()=>({kind,values:inputs.map(q=>q.valueAsNumber)});
-    // Only one value per training type. Keep earlier crops available for comparison.
-    const same=items.filter(row=>row.kind===kind);
-    if(same.length)messages.push("同类训练只能勾选一行");
-    items.push({kind,keep,inputs,parse,wrap});
+    const item={kind,keep,inputs,wrap,parse:()=>({kind:item.kind,values:inputs.map(q=>q.valueAsNumber)})};
+    item.updatePreview=()=>{
+      const previous=editing?training.previous:source.sim.people[+member.value]?.t;
+      wrap.querySelector(".helper").textContent=item.kind<0?"已保留数字，请根据游戏画面选择训练类型。":
+        previous?"原增量　"+previous[item.kind].join(" / "):"选择队员后可对照原增量。";
+    };
+    items.push(item);
     const choose=()=>{
-      for(const row of items)if(row.kind===kind){
-        if(keep.checked&&row.keep!==keep)row.keep.checked=false;
-        row.wrap.classList.toggle("omit",!row.keep.checked);
+      const k=item.kind=Number(select.value),name=E.kinds[k]||"未分类训练";
+      keep.setAttribute("aria-label","导入"+name);canvas.setAttribute("aria-label",name+"原图");
+      inputs.forEach((q,j)=>q.setAttribute("aria-label",name+E.dims[j]+"增量"));
+      hint.textContent=k<0?"类型待确认":uncertain.length?"请核对"+uncertain.join("、"):k===kind?"已识别":"已手动选择";
+      hint.className=k<0||uncertain.length?"yellow":"green";
+      item.updatePreview();
+      // Unknown rows stay independent until the player chooses their types.
+      if(k>=0&&keep.checked)for(const row of items){
+        if(row!==item&&row.kind===k&&row.keep.checked){
+          row.keep.checked=false;row.wrap.classList.add("omit");
+          messages.push("同类训练只能勾选一行");
+        }
       }
+      wrap.classList.toggle("omit",!keep.checked);
       status();
     };
+    select.onchange=()=>{keep.checked=true;choose()};
     keep.onchange=choose;wrap.oninput=status;list.append(wrap);choose();
   }
   async function add(fileList){
@@ -266,13 +290,16 @@ function screenshotInput({E,$,readState,commit,open,note,trainingTarget,fromEdit
           const ctx=canvas.getContext("2d",{willReadFrequently:true});
           ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
           const data=ctx.getImageData(0,0,canvas.width,canvas.height);
-          if(mode==="training"){
+          if(mode==="training"||mode==="auto"){
             playerRefs=playerRefs||StreamScan.unpack(PlayerFeatures);
             const rows=TrainingScan.recognize(data,playerRefs);
-            messages=rows.length?[]:["未读到完整训练行，请保留三格和下方属性名"];
-            rows.forEach(row=>drawTraining(canvas,row));
-            canvas.width=canvas.height=1;
-            continue;
+            if(mode==="training"||rows.length){
+              if(mode==="auto")switchMode("training");
+              messages=rows.length?[]:["未读到完整训练行，请保留训练标题、三格数字和属性名"];
+              rows.forEach(row=>drawTraining(canvas,row));
+              canvas.width=canvas.height=1;
+              continue;
+            }
           }
           refs=refs||StreamScan.unpack(StreamStrokes);
           let lineup=[];
@@ -320,7 +347,7 @@ function screenshotInput({E,$,readState,commit,open,note,trainingTarget,fromEdit
   $("scanOpen").onclick=()=>start("stream");$("scanClose").onclick=()=>modal.close();
   $("scanFile").onchange=e=>{const all=[...e.target.files];e.target.value="";add(all)};
   $("uploadChoose").onclick=()=>$("scanFile").click();
-  $("scanManual").onclick=()=>{const blank=source?.forming;modal.close();if(blank)$("teamEdit").click();else if(!editing)open(mode==="player"?"profile":"stream")};
+  $("scanManual").onclick=()=>{const blank=source?.forming;modal.close();if(blank)$("teamEdit").click();else if(!editing&&mode!=="training")open(mode==="player"?"profile":"stream")};
   window.addEventListener("paste",e=>{
     const files=[...(e.clipboardData?.files||[])].filter(v=>v.type.startsWith("image/"));
     if(files.length){e.preventDefault();add(files)}
@@ -333,8 +360,11 @@ function screenshotInput({E,$,readState,commit,open,note,trainingTarget,fromEdit
     if(!selected.length)return;
     for(const row of selected)for(const q of row.inputs)if(!q.reportValidity())return;
     if(mode==="training"){
-      const rows=selected.map(row=>row.parse()),target=training;
-      modal.close();target.fill(rows);return;
+      const rows=selected.map(row=>row.parse()),slot=+member.value;
+      if(rows.some(r=>r.kind<0)||!editing&&!E.I.includes(slot))return;
+      modal.close();
+      if(!editing)open("profile",slot);
+      trainingTarget().fill(rows);return;
     }
     if(mode==="player"){savePlayers(selected);return}
     const fresh=E.copy(source),s=fresh.sim;

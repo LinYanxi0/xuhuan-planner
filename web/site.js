@@ -69,9 +69,9 @@ if(page==="guide"){
     teamNames=E.valid(previous)&&!previous.forming?E.team(previous):E.examples.slice();
     const mask=E.core({n,cores}),items=E.sample(n,t,Math.min(5,previous?.sim?.rounds||5),cores);
     const will=items.flatMap(v=>v.days).reduce((s,z)=>s+E.num[z.T&mask],0),per=items.flatMap(v=>v.days).reduce((s,z)=>s+E.num[z.T&~mask],0);
-    $("sumbase").innerHTML=`<strong>${items.length} 轮示例 · 共 ${will} 次意志、${per} 次感知</strong><br>${esc(who(mask))} 练意志，${esc(who(15&~mask))} 练感知。首轮两天全员都练。`;
+    $("sumbase").innerHTML=`<strong>${items.length} 轮示例 · 体能训练 ${will} 次、表演训练 ${per} 次</strong><br>${esc(who(mask))} 做体能训练，${esc(who(15&~mask))} 做表演训练。首轮两天全员都练。`;
 
-    const cols=["养成日","直播","意志","感知","休息","情绪管理"];
+    const cols=["养成日","直播",E.kinds[0],E.kinds[2],"休息","情绪管理"];
     const byMask=m=>E.I.filter(i=>m&E.bits[i]).map(i=>esc(num(i))).join("<br>")||"—";
     $("routine").innerHTML='<div class="rrow header">'+cols.map(v=>"<span>"+v+"</span>").join("")+"</div>"+
       items.map(({i,days})=>days.map((z,j)=>`<div class="rrow ${j?"":"first"}">`+
@@ -221,6 +221,7 @@ function go(won){
   note(state.complete?"本关养成已结束":"已进入第 "+state.day+" 养成日"+(state.day%2===1?(won?" · 全员减 10":" · 未减压"):""));
 }
 const chip=(s,k)=>`<span class="chip ${k}">${s}</span>`;
+const actionText=label=>esc(label).replace("＋","＋<wbr>");
 function pick(i){
   if(state.phase||inputError())return;
   const p=state.p[i],pins=(state.pins||E.automatic()).slice(),old=pins[i];
@@ -232,7 +233,7 @@ function pick(i){
   $("editNote").textContent=`${E.isCore(state,i)?"核心":"辅助"}　晨压 ${p}　·　${cap}`;
   $("editHelp").textContent=state.date&&state.before&&(state.pick===-1||state.pick===i)?"右侧按这名队员先约会减 20 计算。若选自动，系统只会给一人抵扣。":"右侧为行动后的压力。达到 100 的动作不可选。";
   const box=$("editChoices");box.replaceChildren();
-  const options=[-1,0,4,1,5,2,6,3,7];
+  const options=[-1,0,4,1,5,3,7,2,6];
   for(const code of options){
     const action=code===-1?suggested:code,forecast=action<0?null:code===-1?auto[0].day[i]:E.forecastAction(state,i,action);
     const btn=document.createElement("button");
@@ -242,7 +243,7 @@ function pick(i){
     const noTrain=code>0&&(code&3)&&state.ban?.[i]>0;
     const noLive=state.noStream&&code>=4;
     btn.disabled=code>=0&&(forecast>=100||noTrain||noLive);
-    btn.innerHTML=`<span class="optiontext"><b>${main}</b>${hint?"<span>"+hint+"</span>":""}</span><span class="optionvalue">${forecast===null?"—":forecast}</span>`;
+    btn.innerHTML=`<span class="optiontext"><b>${actionText(main)}</b>${hint?"<span>"+actionText(hint)+"</span>":""}</span><span class="optionvalue">${forecast===null?"—":forecast}</span>`;
     if(noTrain)btn.querySelector(".optionvalue").textContent="禁训";
     if(noLive)btn.querySelector(".optionvalue").textContent="停播";
     if(forecast>=80)btn.querySelector(".optionvalue").classList.add("high");
@@ -284,19 +285,19 @@ function drawTable(z){
     const diff=night?aPress-(z.adjusted||z.day)[i]:0;
     x.querySelector(".actualBox").classList.toggle("changed",!!diff);
     const code=codes[i],v=code<0?null:night&&z?.adjusted?z.adjusted[i]:z?z.day[i]:E.forecastAction(state,i,code),manual=pins[i]>=0;
-    const display=code<0?"自动补位":E.labels[code].replace("训练","");
+    const display=code<0?"自动补位":E.labels[code];
     const cell=x.querySelector(".do");
     cell.replaceChildren();
     if(night){
       if(code&4)cell.insertAdjacentHTML("beforeend",chip("直播","live"));
-      if(code&3)cell.insertAdjacentHTML("beforeend",chip(["","意志","感知","逻辑"][code&3],["","will","per","logic"][code&3]));
+      if(code&3)cell.insertAdjacentHTML("beforeend",chip(E.labels[code&3],["","will","per","logic"][code&3]));
       if(!code)cell.insertAdjacentHTML("beforeend",chip("休息","rest"));
     }else{
       const edit=document.createElement("button");
       edit.className="editday"+(manual?" pinned":"")+(v>=100?" invalid":"");
       edit.id="edit"+i;edit.type="button";edit.setAttribute("aria-haspopup","dialog");
       edit.setAttribute("aria-label",`修改 ${ix} 白天安排，${manual?"手动指定":"自动推荐"}，${display}`);
-      edit.innerHTML=`<span class="edittitle">${display}</span><small>${manual?"手动":"自动"}</small>${icon("edit")}`;
+      edit.innerHTML=`<span class="edittitle">${actionText(display)}</span><small>${manual?"手动":"自动"}</small>${icon("edit")}`;
       edit.onclick=()=>pick(i);cell.append(edit);
     }
     const c=v>=90?"hot":v>=70?"amber":v>40?"cool":"safe";
@@ -533,7 +534,7 @@ function render(){
   }
   const notices=[];
   if(bs&&!o.sim.shows.length&&bs<o.k)notices.push("按当前安排只能开"+names[bs]+"，原档位加成未计入。请确认该档开放，或调整参播人选。");
-  if(z.flip)notices.push(who(z.flip)+" 今日改练感知以补缺口。");
+  if(z.flip)notices.push(who(z.flip)+" 今日改做表演训练，补足感知缺口。");
   if(night&&peak>=100)notices.push("实际压力已满，晚间减压不能撤销惩罚。按之后两个自然日禁训计算，可在队员设置中调整。");
   if(o.sim.shows.length&&o.sim.people.some((q,i)=>(z.L&E.bits[i])&&q.skill.some(v=>v===null)))notices.push("有参播者未填写全部专长，空白项按 0 点校验。");
   const second=c.j===1?(night||E.adjusted(o)?E.plan(E.forecast(o,z))?.[0]:days[1]):null;
@@ -543,7 +544,7 @@ function render(){
     const extra=E.gain(y,o,{k:o.nextK,s:"?",w:0,g:0})[1];
     const secondGain=E.calc({...E.withoutDay(o),pins:E.automatic(),k:o.nextK,s:"?",w:0,g:0},y);
     $("preview").innerHTML=`<div class="row"><h2>${icon("calendar")}第 ${o.day+1} 养成日预排</h2><span>${names[E.num[y.L]]} · 明晚 −${o.nextTalk}</span></div>
-    <div class="row moves">${[["直播",y.L,"live"],["意志",wi,"will"],["感知",y.T&~wi,"per"],["休息",15&~(y.T|y.L),"rest"]].map(([name,m,k])=>`<span>${chip(name,k)}${esc(who(m))}</span>`).join("")}<span>情绪管理 · ${esc(num(y.h))}</span></div>
+    <div class="row moves">${[["直播",y.L,"live"],[E.kinds[0],wi,"will"],[E.kinds[2],y.T&~wi,"per"],["休息",15&~(y.T|y.L),"rest"]].map(([name,m,k])=>`<span>${chip(name,k)}${esc(who(m))}</span>`).join("")}<span>情绪管理 · ${esc(num(y.h))}</span></div>
     <p>两天共练 ${E.num[z.T]+E.num[y.T]} 人次，预计感知变化 ${E.clean(E.calc(o,z).per+secondGain.per)} 点。次日直播加成暂未计入。</p>`;
     if(E.num[y.L]<o.nextK)notices.push("下一养成日按压力降档预排。");
     if(left-extra>1e-6)notices.push("两天后感知预计还差 "+E.clean(left-extra)+" 份。");

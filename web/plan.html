@@ -82,7 +82,7 @@
         <span class="scanIcon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V4h4m10 0h4v4M3 16v4h4m10 0h4v-4M2 12h20"/><path d="m7 17 4-4 4 4 2-2"/></svg></span>
         <span><b>粘贴直播截图</b><small>识别要求、加成和团队收益</small></span>
       </button>
-      <div class="pasteHelp">在本页按 <kbd>Ctrl + V</kbd> 自动区分截图，或点击上方入口选择图片。</div>
+      <div class="pasteHelp">按 <kbd>Ctrl + V</kbd> 粘贴队员、直播或训练截图。导入训练时可选择对应队员。</div>
       </div>
       <section class="panel result">
         <div class="row heading"><h2 data-icon="group" id="dayhead"><span>今日安排</span></h2><span id="safety"></span></div>
@@ -131,7 +131,7 @@
       <details class="panel explainer"><summary>排班依据与压力规则</summary>
         <p>在「今日属性变化」里可按人修正三项数值。修正只保存今天与自动估算的差额，换行动时会把差额加入新估算，进入下一天后清空。负数表示减少，已知晨间属性时结算最低为 0。修改不会改变日常训练参数或直播模板。</p>
         <p>核心可以在任意位置。直接选名字切换核心，或在「队员设置」中移动整行，已导入的属性、压力与手动安排会跟随本人。手动指定的动作优先于自动推荐。</p>
-        <p>手动选择逻辑训练时，意志与感知各增加约 ¼ 份。辅助队员练意志只计入其对全队感知的贡献。若参播人数低于今日最高档，按实际人数定档，原档位加成不计。</p>
+        <p>体能训练、策略训练、表演训练分别对应意志、逻辑、感知。每种训练都能增加三项属性，具体数值以「专长与训练」中该队员的单次训练增量为准。若参播人数低于今日最高档，按实际人数定档，原档位加成不计。</p>
         <p>每人每天最多参播和训练各一次。直播加 20、训练加 30、休息减 30，休息时不参播也不训练。白天结束后可修正实际压力，已完成的行动保持不变。</p>
         <p>情绪管理让一人按设置值减压，默认 56。夜聊大会让所有人减 10，再随机给一人减 15。两项互斥。约会默认在白天行动前先给一人减 20，也可选择行动后结算。所有压力最低减至 0。</p>
         <p>发生随机事件后，优先保留下次直播和核心训练机会，再比较可训练人数、最高压力与总压力。抽取结果揭晓前，夜聊大会仅按保底减压推荐。禁训默认按两个自然日计算，比赛日也计入，可在队员设置里校正。</p>
@@ -159,6 +159,7 @@
       <label id="keepRow"><input id="keepCards" type="checkbox" checked><span id="keepText"></span></label>
     </div>
     <div id="playerNote" hidden><label class="scanDate" for="scanDay">导入到哪一天<select id="scanDay"></select></label><div id="overviewTotal"></div><label id="keepPinLabel"><input type="checkbox" id="preservePins">保留当前手动指定的白天安排</label></div>
+    <label id="trainingMemberField" class="scanDate" hidden>训练队员<select id="trainingMember"></select></label>
     <div id="scanItems"></div>
     <div class="helper">识别只在本机浏览器运行。原图不会上传，也不会存入进度链接。</div>
   </div>

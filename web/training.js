@@ -1,6 +1,6 @@
 "use strict";
-// The game marks the main attribute of each training row with a lime tile.
-// Find the three tiles, never the pressure cost or the position of the row.
+// Read training names above each group of three attribute tiles. Several
+// tiles can be highlighted together, even when the gains differ.
 const TrainingScan=(()=>{
   const S=typeof module!=="undefined"?require("./scan.js"):StreamScan;
   const O=typeof module!=="undefined"?require("./overview.js"):OverviewScan;
@@ -62,23 +62,37 @@ const TrainingScan=(()=>{
     if(len>1&&text.startsWith("0"))return unknown;
     return {value:Number(text),check};
   }
+  function readTitle(img,a,s,model){
+    if(!model.trainingTitles||a.y<113*s)return -1;
+    const k=S.kernel(img,{x:a.x,y:a.y,s});
+    // Only the first two characters distinguish the three training titles.
+    const hit=O.match(model.trainingTitles,(x,y)=>k.feature(32.8+x,-97.4+y,69,35,28,14,
+      v=>Math.max(0,Math.min(1,(v-210)/40))),1.6);
+    return hit.score>=.79&&hit.margin>=.06?Number(hit.key):-1;
+  }
   function recognize(img,model){
-    const parts=tiles(img),out=[];
+    const parts=tiles(img),out=[],used=new Set();
     for(const a of parts){
-      if(!a.main||out.length>=12)continue;
-      const line=parts.filter(b=>Math.abs(b.y-a.y)<.07*a.H&&Math.abs(b.W-a.W)<.08*a.W&&
-        Math.abs(b.H-a.H)<.08*a.H&&Math.abs(b.x-a.x)<2.25*a.W).sort((x,y)=>x.x-y.x);
-      const at=line.indexOf(a);
-      for(let i=Math.max(0,at-2);i<=at&&i+2<line.length;i++){
-        const row=line.slice(i,i+3);
-        if(row.filter(p=>p.main).length!==1||row.some((p,j)=>j&&Math.abs((p.x-row[j-1].x)/a.W-1.056)>.065))continue;
-        const hits=row.map((p,j)=>readTile(img,p,model,j));
-        if(hits.some(v=>!v)||hits.every(v=>v.value===null))continue;
-        const y=Math.min(...row.map(p=>p.t));
-        out.push({kind:at-i,values:hits.map(v=>v.value),check:hits.map(v=>v.check),
-          box:{x:row[0].l,y,w:row[2].l+row[2].W-row[0].l,h:Math.max(...row.map(p=>p.t+p.H))-y}});
-        break;
-      }
+      if(out.length>=12)break;
+      if(used.has(a))continue;
+      // Anchor by the left tile, independent of the number of highlights.
+      const row=[a,...[1,2].map(j=>parts.find(b=>!used.has(b)&&Math.abs(b.y-a.y)<.07*a.H&&
+        Math.abs(b.W-a.W)<.08*a.W&&Math.abs(b.H-a.H)<.08*a.H&&
+        Math.abs((b.x-a.x)/a.W-j*1.056)<.09))];
+      if(!row[1]||!row[2])continue;
+      const hits=row.map((p,j)=>readTile(img,p,model,j));
+      if(hits.some(v=>!v)||hits.every(v=>v.value===null))continue;
+      const s=(row[2].x-a.x)/338,title=readTitle(img,a,s,model);
+      const highlighted=row.filter(p=>p.main);
+      if(title<0&&!highlighted.length)continue;
+      // If a crop has several highlights and no title, keep its digits
+      // for review. Neither row order nor the largest number is reliable.
+      const kind=title>=0?title:highlighted.length===1?row.indexOf(highlighted[0]):-1;
+      row.forEach(p=>used.add(p));
+      const top=Math.min(...row.map(p=>p.t)),y=title>=0?Math.max(0,top-65*s):top;
+      const pad=title>=0?13*s:0,x=Math.max(0,a.l-pad);
+      out.push({kind,values:hits.map(v=>v.value),check:hits.map(v=>v.check),
+        box:{x,y,w:Math.min(img.width,row[2].l+row[2].W+pad)-x,h:Math.max(...row.map(p=>p.t+p.H))-y}});
     }
     return out;
   }

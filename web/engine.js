@@ -40,7 +40,14 @@ const Engine=(()=>{
   const automatic=()=>[-1,-1,-1,-1];
   const initial=()=>({day:1,n:2,p:zeros(),k:1,s:"?",w:0,g:0,need:0,talk:56,nextTalk:56,nextK:1,phase:0,lock:null,pins:automatic(),team:team(),notes:["","","",""],ban:zeros()});
   // -1 is automatic. A manual action uses bit 2 for streaming and the two low bits for training.
-  const labels=["休息","意志训练","感知训练","逻辑训练","只直播","直播＋意志","直播＋感知","直播＋逻辑"];
+  // Keep the action codes in existing saves. Their order differs from the
+  // game's training rows, so names and gains must use the same mapping.
+  const kinds=["体能训练","策略训练","表演训练"];
+  const trainingRows=[-1,0,2,1],trainingKind=code=>trainingRows[code&3];
+  const labels=Array.from({length:8},(_,code)=>{
+    if(!(code&3))return code?"只直播":"休息";
+    return (code&4?"直播＋":"")+kinds[trainingKind(code)];
+  });
   const pressure=(p,v)=>v===0?Math.max(0,p-30):p+(v&4?20:0)+(v&3?30:0);
   function rules(o){
     const pins=o.pins||automatic();
@@ -291,6 +298,6 @@ const Engine=(()=>{
       (!o.phase||(!rules(o).why&&(o.lock.L&rules(o).fixed)===rules(o).live&&(o.lock.T&rules(o).fixed)===rules(o).training&&!(o.lock.flip&rules(o).fixed)))&&
       (!o.preview||ready(o.preview));
   }
-  return {letters,bits,I,core,leaders,isCore,setLeader,remap,num,allowed,tag,act,calendar,chat,initial,advance,gain,plan,after,compact,lock,valid,clean,sample,pair,automatic,actions,rules,labels,pressure,roster,team,playerName,validTeam,evening,settle,forecast};
+  return {letters,bits,I,core,leaders,isCore,setLeader,remap,num,allowed,tag,act,calendar,chat,initial,advance,gain,plan,after,compact,lock,valid,clean,sample,pair,automatic,actions,rules,kinds,trainingKind,labels,pressure,roster,team,playerName,validTeam,evening,settle,forecast};
 })();
 if(typeof module!=="undefined")module.exports=Engine;

@@ -17,8 +17,8 @@ function makeDataUI({E,$,esc,readState,commit,go,reset,note}){
  const save=()=>{if(!$("edForm").reportValidity())return false;$("edError").textContent="";return true};
  const msg=s=>$("edError").textContent=s;
  let draft,index,kind,seat,op;
- function open(k){
-   const o=readState();kind=k;draft=E.copy(o);index=0;seat=0;
+ function open(k,slot=0){
+   const o=readState();kind=k;draft=E.copy(o);index=k==="profile"?slot:0;seat=0;
    $("edTitle").textContent={profile:"专长、属性与训练",goal:"本轮比赛条件",stream:"今日可选直播"}[kind];
    $("edError").textContent="";$("edSave").textContent=kind==="stream"?"保存直播并排班":"保存设置";
    if(k==="profile")profile();else if(k==="goal")goals();else{
@@ -42,7 +42,7 @@ function makeDataUI({E,$,esc,readState,commit,go,reset,note}){
    ${vector("base",E.dims,p.v)}
    <p class="helper" id="levelNote">${isEast?"示例属性为意志 E 113、逻辑 D− 235、感知 F+ 55，压力 40。这里只填属性。":"只填写已知数值。压力可在白天安排中修改。"}</p>
    <div class="miniLine rateHeading"><b>单次训练增量</b><div>${btn("importRates","识别训练截图")} ${btn("restoreRates","恢复参考值")}</div></div>
-   <p class="helper rateTip">可直接粘贴或拖入 ${esc(slot)} 的训练截图。支持 1～3 行，每行请保留三个属性格和绿色底色。</p>
+   <p class="helper rateTip">可直接粘贴或拖入 ${esc(slot)} 的训练截图。请保留每行的训练名称和三个属性格，多个绿色格也能识别。</p>
    <div class="rates"><span>项目</span>${E.dims.map(v=>"<span>"+v+"</span>").join("")}
    ${E.kinds.map((k,r)=>`<b>${k}</b>`+p.t[r].map((v,j)=>`<div class="${r===j?'keycell':''}">${input("rate"+r+j,v,999999,"0")}</div>`).join("")).join("")}</div>
    <p class="helper" id="rateInfo" role="status">默认增量仅供参考。可逐格修改，留空记 0。</p>
@@ -238,11 +238,11 @@ function rowCheck(name,desc,known,done){
      <small>${r.post[j]!==null?number(o.sim.people[i].v[j])+" → "+number(r.post[j]):"累计 "+signed(o.sim.people[i].earned[j]+x)}</small>${r.post[j]!==null?'<small class="sampleGrade">参考 '+E.gradeHint(j,r.post[j])+'</small>':""}</button>`).join("")}</div>`).join("")+"</div>";
  }
  function detail(o,z){
-   const s=o.sim,card=E.showOf(o,z);
+   const card=E.showOf(o,z),jobs=E.actions(z,o,o.pins);
    return `<div class="row topwrap"><h2>今日属性变化</h2>${btn("editDelta","修改今日变化")}</div>${rows(o,z)}
      <details class="decomp"><summary>逐人查看训练、直播与事件修正</summary>
      <div class="helper">按意志 / 逻辑 / 感知排列</div>
-     ${E.calc(o,z).rows.map((r,i)=>`<div class="split"><b>${dname(i)}</b><span>训练 ${r.tr.map(number).join(" / ")}</span><span>直播 ${r.live.map(number).join(" / ")}</span>${r.offset.some(x=>x!==0)?`<span class="manualMark">修正 ${r.offset.map(signed).join(" / ")}</span>`:""}</div>`).join("")}</details>
+     ${E.calc(o,z).rows.map((r,i)=>`<div class="split"><b>${dname(i)}</b><span>${E.kinds[E.trainingKind(jobs[i])]||"未训练"} ${r.tr.map(number).join(" / ")}</span><span>直播 ${r.live.map(number).join(" / ")}</span>${r.offset.some(x=>x!==0)?`<span class="manualMark">修正 ${r.offset.map(signed).join(" / ")}</span>`:""}</div>`).join("")}</details>
      <p class="helper">点任一数值即可修正今天的增减，明天恢复自动估算。${!z.L?"今天只计训练和事件修正。":card?"主持人同时拿参与者和主持人两份加成。":"快捷模式按主训练比例估算直播加成，未知收益未计入。"}等级由圆环进度推算，仅供参考。未录入起点时仅显示累计增量。</p>`;
  }
  function render(o,z,limits){
