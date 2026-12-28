@@ -73,7 +73,8 @@ const Engine=(()=>{
     return I.map(i=>{
       if(pins&&pins[i]>=0)return pins[i];
       const b=bits[i];
-      return (z.L&b?4:0)+(z.T&b?((core(n)&b)&&!(z.flip&b)?1:2):0);
+      const train=z.train?.[i]??((core(n)&b)&&!(z.flip&b)?1:2);
+      return (z.L&b?4:0)+(z.T&b?train:0);
     });
   }
   function aligns(z,n,pins){
@@ -81,7 +82,11 @@ const Engine=(()=>{
     const base=actions(z,n);
     return pins.every((v,i)=>v<0||(v===base[i]&&!(z.flip&bits[i])));
   }
-  function calendar(d){return {r:Math.ceil(d/2),j:d%2?1:2,day:d+Math.floor((d-1)/2)}}
+  const span=o=>o?.sim?.daysPerRound??2;
+  function calendar(value,len=span(value)){
+    const d=typeof value==="number"?value:value.day,r=Math.ceil(d/len),j=d-(r-1)*len;
+    return {r,j,day:d+r-1,last:j===len,len};
+  }
   function daytime(p,l,t){
     const x=p.map((v,i)=>(bits[i]&(l|t))?v+(bits[i]&l?20:0)+(bits[i]&t?30:0):Math.max(0,v-30));
     return Math.max(...x)<100?x:null;
@@ -171,13 +176,14 @@ const Engine=(()=>{
     }
   }
   function plan(o){
-    const {n,p,k,s,talk:t,nextTalk:u,nextK:k2,need}=o,first=o.day%2, nf={k:k2,s:"?",g:0,w:0,cores:o.cores,ban:o.ban?.map(v=>Math.max(0,v-1))};
+    const {n,p,k,s,talk:t,nextTalk:u,nextK:k2,need}=o,first=!calendar(o).last, nf={k:k2,s:"?",g:0,w:0,cores:o.cores,ban:o.ban?.map(v=>Math.max(0,v-1))};
     const constraints=rules(o);
     if(constraints.why)return null;
     if(o.phase===1||(!first&&o.lock&&num[o.lock.L]===constraints.size&&aligns(o.lock,o,o.pins))){
       const m=o.lock;
       if(m){
         const z=act(p,m.L,m.T,m.h,t,m.flip);
+        if(z&&m.train)z.train=m.train.slice();
         if(z&&!(z.T&banned(o.ban)))return [o.phase===1?resolveNight(o,z):z];
       }
     }
@@ -211,22 +217,24 @@ const Engine=(()=>{
     },constraints);
     return best;
   }
-  function compact(z){return {L:z.L,T:z.T,h:z.h,flip:z.flip||0}}
+  function compact(z){return {L:z.L,T:z.T,h:z.h,flip:z.flip||0,...(z.train?{train:z.train.slice()}:{})}}
   function evening(o){
     if(o.eve)return o.eve;
     const m=o.lock;
-    return {actual:daytime(o.p,m.L,m.T),mode:0,target:o.lockedH!==undefined&&m.h!==o.lockedH?m.h:-1,lucky:-1,date:false,pick:-1};
+    return {actual:daytime(o.p,m.L,m.T),mode:0,target:o.lockedH!==undefined&&m.h!==o.lockedH?m.h:-1,lucky:-1,cupWin:null,cupWho:-1,date:false,pick:-1};
   }
   function lock(o,arr){
     const x={...o,phase:1,lock:compact(arr[0]),preview:arr[1]?compact(arr[1]):null,lockedTalk:o.talk,lockedH:arr[0].h};
     delete x.eve;x.eve=evening(x);return x;
   }
-  // A group event is evaluated without the unknown bonus until the player reports the recipient.
-  function settle(actual,amount,mode,target,lucky,date){
-    return actual.map((v,i)=>Math.max(0,v-(mode===1?10+(i===lucky?15:0):(target===i?amount:0))-(i===date?20:0)));
+  const cupKnown=e=>typeof e.cupWin==="boolean"&&I.includes(e.cupWho);
+  const pendingNight=e=>e?.mode===1?e.lucky<0:e?.mode===2&&!cupKnown(e);
+  function settle(actual,amount,mode,target,lucky,date,cupWin=null){
+    const relief=mode===2?(cupWin===true?70:cupWin===false?50:0):amount;
+    return actual.map((v,i)=>Math.max(0,v-(mode===1?10+(i===lucky?15:0):(target===i?relief:0))-(i===date?20:0)));
   }
   function nextBan(o,actual){
-    const gap=o.day%2?1:2;
+    const gap=calendar(o).last?2:1;
     return I.map(i=>actual[i]>=100?3-gap:Math.max(0,(o.ban?.[i]||0)-gap));
   }
   function resolveNight(o,z){
@@ -235,31 +243,43 @@ const Engine=(()=>{
     const rank=(end,h)=>{
       const eligible=i=>!ban[i]&&end[i]<70;
       const trainable=I.filter(eligible).length,dual=I.filter(i=>!ban[i]&&end[i]<50).length;
-      const slots=allowed(end,o.day%2?o.nextK:1),coreFree=leaders(o).filter(eligible).length;
+      const slots=allowed(end,calendar(o).last?1:o.nextK),coreFree=leaders(o).filter(eligible).length;
       const sum=end.reduce((x,y)=>x+y,0),sq=end.reduce((x,y)=>x+y*y,0);
       return [slots,coreFree,trainable-Math.max(0,slots-dual-I.filter(i=>end[i]<80&&!eligible(i)).length),
         -Math.max(...end),-sum,-sq,-leaders(o).reduce((a,i)=>a+end[i],0),+(h===o.lock.h)];
     };
     function best(mode,target=-1,pick=-1,lucky=-1){
       let result;
-      for(const h of (mode?[-1]:target>=0?[target]:I))for(const d of (!e.date?[-1]:pick>=0?[pick]:I)){
-        const end=settle(actual,o.talk,mode,h,lucky,d),score=rank(end,h);
+      for(const h of (mode===1?[-1]:mode===2?[target]:target>=0?[target]:I))for(const d of (!e.date?[-1]:pick>=0?[pick]:I)){
+        const end=settle(actual,o.talk,mode,h,lucky,d,e.cupWin),score=rank(end,h);
         if(!result||cmp(score,result.score))result={h,d,end,score};
       }
       return result;
     }
-    const rec=best(0,-1,e.pick),group=best(1,-1,e.pick);
+    const rec=best(0,-1,e.pick);
     const normal=unchanged?best(0,o.lock.h):rec;
-    const applied=e.mode===1?best(1,-1,e.pick,e.lucky):best(0,e.target<0?normal.h:e.target,e.pick);
+    // Old saves in the middle of a group activity predate the two switches.
+    const group=(o.sim?.considerGroup??(e.mode===1))?best(1,-1,e.pick,e.mode===1?e.lucky:-1):null;
+    const cup=o.sim?.considerCup&&cupKnown(e)?best(2,e.cupWho,e.pick):null;
+    const choices=[normal,group,cup];
+    let bestMode=0;
+    for(const i of [1,2])if(choices[i]&&cmp(choices[i].score,choices[bestMode].score))bestMode=i;
+    // Compare hypothetical winners only for advice. No outcome or winner is
+    // selected on the player's behalf, and the preview never credits a guess.
+    const cupCases=o.sim?.considerCup&&!cup?[true,false].map(win=>I.filter(i=>{
+      const end=settle(actual,0,2,i,-1,-1,win);
+      return cmp(rank(end,i),choices[bestMode].score);
+    })):[];
+    const pending=pendingNight(e);
+    const applied=e.mode===2?(cup||best(2,-1,e.pick)):e.mode===1&&group?group:best(0,e.target<0?normal.h:e.target,e.pick);
     const dateAuto=best(e.mode,applied.h,-1,e.lucky).d;
-    const pending=e.mode===1&&e.lucky===-1;
-    const possibilities=I.map(i=>settle(actual,o.talk,1,-1,i,applied.d));
+    const possibilities=group?I.map(i=>settle(actual,o.talk,1,-1,i,applied.d)):[];
     return {...z,adjusted,actual,h:applied.h,end:applied.end,dateTarget:applied.d,dateAuto,pending,possibilities,
-      advice:{normal,group,bestMode:cmp(group.score,normal.score)?1:0},ban,
+      advice:{normal,group,cup,cupCases,bestMode},ban,
       same:unchanged&&e.mode===0&&applied.h===o.lock.h};
   }
   function forecast(o,z,won=false){
-    const j=o.day%2;
+    const j=!calendar(o).last;
     const next={...initial(),day:o.day+1,n:o.n,p:after(z.end,!j&&won),team:team(o).slice(),notes:o.notes?.slice()||["","","",""],ban:z.ban||nextBan(o,z.day),talk:o.talk,nextTalk:o.talk};
     next.cores=[...(o.cores||[0,1])];
     if(j){
@@ -270,11 +290,12 @@ const Engine=(()=>{
     return next;
   }
   function advance(o,z,won=false){
-    if(z.pending)throw Error("请先填入夜聊大会额外减压的队员");
+    if(z.pending)throw Error("请先填完今晚活动的结算结果");
     return forecast(o,z,won);
   }
   const clean=x=>Math.round(x*1000)/1000;
-  const ready=z=>z&&[z.L,z.T,z.flip].every(v=>Number.isInteger(v)&&v>=0&&v<=15)&&I.includes(z.h)&&(z.flip&z.T)===z.flip;
+  const ready=z=>z&&[z.L,z.T,z.flip].every(v=>Number.isInteger(v)&&v>=0&&v<=15)&&I.includes(z.h)&&(z.flip&z.T)===z.flip&&
+    (z.train===undefined||four(z.train,(v,i)=>Number.isInteger(v)&&v>=0&&v<=3&&!!v===!!(z.T&bits[i])));
   const four=(a,check)=>Array.isArray(a)&&a.length===4&&a.every(check);
   const line=(v,len)=>typeof v==="string"&&v.length<=len&&!/[\u0000-\u001F\u007F]/.test(v);
   const validTeam=(x,partial=false)=>{
@@ -282,7 +303,9 @@ const Engine=(()=>{
     const selected=x.filter(Boolean).map(v=>v.trim());
     return new Set(selected).size===selected.length;
   };
-  const validEve=x=>x&&four(x.actual,v=>Number.isInteger(v)&&v>=0&&v<=100)&&[0,1].includes(x.mode)&&typeof x.date==="boolean"&&[x.target,x.lucky,x.pick].every(v=>v===-1||I.includes(v));
+  const validEve=x=>x&&four(x.actual,v=>Number.isInteger(v)&&v>=0&&v<=100)&&[0,1,2].includes(x.mode)&&typeof x.date==="boolean"&&
+    (x.cupWin==null||typeof x.cupWin==="boolean")&&(x.cupWho===undefined||x.cupWho===-1||I.includes(x.cupWho))&&
+    [x.target,x.lucky,x.pick].every(v=>v===-1||I.includes(v));
   function valid(o){
     return !!o&&typeof o==="object"&&Number.isSafeInteger(o.day)&&o.day>=1&&o.day<10000000&&[0,1].includes(o.phase)&&[1,2].includes(o.n)&&
       four(o.p,v=>Number.isInteger(v)&&v>=0&&v<=100)&&
@@ -298,6 +321,6 @@ const Engine=(()=>{
       (!o.phase||(!rules(o).why&&(o.lock.L&rules(o).fixed)===rules(o).live&&(o.lock.T&rules(o).fixed)===rules(o).training&&!(o.lock.flip&rules(o).fixed)))&&
       (!o.preview||ready(o.preview));
   }
-  return {letters,bits,I,core,leaders,isCore,setLeader,remap,num,allowed,tag,act,calendar,chat,initial,advance,gain,plan,after,compact,lock,valid,clean,sample,pair,automatic,actions,rules,kinds,trainingKind,labels,pressure,roster,team,playerName,validTeam,evening,settle,forecast};
+  return {letters,bits,I,core,leaders,isCore,setLeader,remap,num,allowed,tag,act,span,calendar,pendingNight,cupKnown,chat,initial,advance,gain,plan,after,compact,lock,valid,clean,sample,pair,automatic,actions,rules,kinds,trainingKind,labels,pressure,roster,team,playerName,validTeam,evening,settle,forecast};
 })();
 if(typeof module!=="undefined")module.exports=Engine;

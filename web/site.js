@@ -23,7 +23,7 @@ $("top").innerHTML=`<div class="topinner"><a class="brand" href="index.html"><im
 <nav aria-label="主导航">${nav("guide","养成速查","book")}${nav("plan","实时排班","calendar")}</nav>
 ${page==="plan"?'<button type="button" id="share" class="btn soft end">'+icon("copy")+'进度与隐私</button>':'<a class="end ghost btn" href="plan.html" id="resume"></a>'}</div>`;
 document.querySelectorAll("[data-icon]").forEach(q=>q.insertAdjacentHTML("afterbegin",icon(q.dataset.icon)));
-document.querySelector("footer").innerHTML=page==="plan"?'<span id="disk">v1.4.1 · 进度保存在当前浏览器。用「进度与隐私」转移或清除。</span><a href="index.html">查看速查</a>':'<span>虚环 · 非官方养成工具　v1.4.1</span><a href="plan.html">进入实时排班</a>';
+document.querySelector("footer").innerHTML=page==="plan"?'<span id="disk">v1.4.2 · 进度保存在当前浏览器。用「进度与隐私」转移或清除。</span><a href="index.html">查看速查</a>':'<span>虚环 · 非官方养成工具　v1.4.2</span><a href="plan.html">进入实时排班</a>';
 const key="xh.plan.v2",prefs="xh.guide.v1",names=["无","小播","中播","大播"],C=[[1,"单核"],[2,"双核"]],T=[[50,"−50"],[60,"−60"]],K=[[1,"小播"],[2,"中播"],[3,"大播"]];
 const esc=v=>String(v).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
 let teamNames=E.examples.slice();
@@ -43,7 +43,7 @@ if(E.valid(storage?.state)&&!storage.state.forming)teamNames=E.team(storage.stat
 if(page==="guide"){
   reference(esc);const r=read(prefs);
   let n=E.valid(storage?.state)?storage.state.n:r?.n===1?1:2,t=E.valid(storage?.state)?storage.state.talk:(Number.isInteger(r?.amount)&&r.amount>=0&&r.amount<=100?r.amount:56);
-  const resume=()=>{const o=read(key)?.state;$("resume").textContent=!E.valid(o)?"打开排班":o.forming?"继续组队":o.complete?"查看本关结果":o.match||o.directMatch?"继续第 "+(o.day/2)+" 轮比赛":`继续第 ${o.day} 养成日`};
+  const resume=()=>{const o=read(key)?.state;$("resume").textContent=!E.valid(o)?"打开排班":o.forming?"继续组队":o.complete?"查看本关结果":o.match||o.directMatch?"继续第 "+E.calendar(o).r+" 轮比赛":`继续第 ${o.day} 养成日`};
   resume();window.addEventListener("pageshow",resume);
   function art(){
     const paths=Array.from({length:50},(_,i)=>`<ellipse rx="${172+i*.86}" ry="${52+i*.96}" transform="rotate(${-25+i*.26})" opacity="${.1+.10*Math.sin(i/15)}" stroke="url(#sweep)" stroke-width="1.3"/>`).join("");
@@ -67,21 +67,35 @@ if(page==="guide"){
     select("gn",n);write(prefs,{n,amount:t});
     const previous=read(key)?.state,cores=E.valid(previous)?(previous.cores||[0,1]):[0,1];
     teamNames=E.valid(previous)&&!previous.forming?E.team(previous):E.examples.slice();
-    const mask=E.core({n,cores}),items=E.sample(n,t,Math.min(5,previous?.sim?.rounds||5),cores);
-    const will=items.flatMap(v=>v.days).reduce((s,z)=>s+E.num[z.T&mask],0),per=items.flatMap(v=>v.days).reduce((s,z)=>s+E.num[z.T&~mask],0);
-    $("sumbase").innerHTML=`<strong>${items.length} 轮示例 · 体能训练 ${will} 次、表演训练 ${per} 次</strong><br>${esc(who(mask))} 做体能训练，${esc(who(15&~mask))} 做表演训练。首轮两天全员都练。`;
-
-    const cols=["养成日","直播",E.kinds[0],E.kinds[2],"休息","情绪管理"];
+    const old=E.valid(previous)?previous:null,len=E.span(old),rounds=old?.sim?.rounds||5;
+    const sample=E.initial(),rows=[],counts=[0,0,0];
+    Object.assign(sample,{n,cores,talk:t,nextTalk:t});Object.assign(sample.sim,{rounds,daysPerRound:len});
+    if(old?.sim&&!old.forming)sample.sim.people.forEach((p,i)=>p.t=old.sim.people[i].t);
     const byMask=m=>E.I.filter(i=>m&E.bits[i]).map(i=>esc(num(i))).join("<br>")||"—";
+    for(let d=1;d<=Math.min(20,rounds*len);d++){
+      sample.day=d;
+      const z=E.plan(sample)[0],groups=trainingGroups(z,sample);
+      groups.forEach((m,k)=>counts[k]+=E.num[m]);
+      rows.push({d,z,groups});sample.p=E.after(z.end,E.calendar(sample).last);
+    }
+    const used=[0,1,2].filter(k=>counts[k]);
+    $("sumbase").innerHTML=`<strong>${rows.length} 个养成日示例 · ${used.map(k=>E.kinds[k]+" "+counts[k]+" 次").join("、")}</strong><br>每轮养成 ${len} 天，随后比赛一天。示例按当前队员的训练增量、零晨压开局和每日小播计算。`;
+    const cols=["养成日","直播",...used.map(k=>E.kinds[k]),"休息","情绪管理"];
+    $("routine").classList.toggle("threeTrain",used.length===3);
     $("routine").innerHTML='<div class="rrow header">'+cols.map(v=>"<span>"+v+"</span>").join("")+"</div>"+
-      items.map(({i,days})=>days.map((z,j)=>`<div class="rrow ${j?"":"first"}">`+
-      ["第 "+(2*i+j-1)+" 天",byMask(z.L),byMask(z.T&mask),byMask(z.T&~mask),byMask(15&~(z.L|z.T)),esc(num(z.h))].map((v,l)=>`<span data-col="${cols[l]}" class="${l===0?"topic":l===1?"l":""}">${v}</span>`).join("")+"</div>").join("")).join("");
+      rows.map(({d,z,groups})=>`<div class="rrow ${(d-1)%len?"":"first"}">`+
+      ["第 "+d+" 天",byMask(z.L),...used.map(k=>byMask(groups[k])),byMask(15&~(z.L|z.T)),esc(num(z.h))].map((v,l)=>`<span data-col="${cols[l]}" class="${l===0?"topic":l===1?"l":""}">${v}</span>`).join("")+"</div>").join("");
     if(previous?.forming)$("sumbase").prepend("队伍未满，以下使用示例角色。",document.createElement("br"));
-    $("guideTip").textContent="表中只列养成日。每两个养成日之后，下一个白天单独比赛。最后一轮无需给后续留压力，实时排班会结合具体门槛调整。";
+    $("guideTip").textContent=(len*rounds>20?"仅示例前 20 个养成日。":"")+"表中不含比赛日。示例按情绪管理和赛后全员减 10 计算，实时排班按实际进度调整。";
   }
   art();group("gn",C,v=>{n=v;guide()});$("gt").value=t;$("gt").oninput=()=>{if($("gt").validity.valid){t=+$("gt").value;guide()}};guide();
   window.addEventListener("pageshow",()=>{const cur=read(key)?.state;if(E.valid(cur)){teamNames=E.team(cur);n=cur.n;guide()}});
   return;
+}
+function trainingGroups(z,o){
+  const groups=[0,0,0];
+  E.actions(z,o).forEach((job,i)=>{if(job&3)groups[E.trainingKind(job)]|=E.bits[i]});
+  return groups;
 }
 let state=E.valid(storage?.state)?storage.state:E.initial(),past=Array.isArray(storage?.past)?storage.past.filter(E.valid).slice(-30):[],days;
 function loadProgress(raw){
@@ -109,13 +123,13 @@ function modal(title,msg,ok,callback,url){
   $("modal").showModal();if(url)$("address").select();
 }
 function chooseStart(el){
-  el.replaceChildren(...E.dates(state.sim.rounds).map(d=>new Option(d.label,String(d.calendar))));
+  el.replaceChildren(...E.dates(state.sim.rounds,E.span(state)).map(d=>new Option(d.label,String(d.calendar))));
   el.value="1";
 }
 let dateChoice=1,typingDay=false;
 function pickDate(value){
   dateChoice=value;
-  const d=E.dates(state.sim.rounds)[value-1];
+  const d=E.dates(state.sim.rounds,E.span(state))[value-1];
   for(const button of $("dateChoices").querySelectorAll("button"))button.setAttribute("aria-pressed",String(+button.value===value));
   $("dateSelection").textContent=d.label+" · "+(state.phase&&!d.match?"夜晚":"白天");
   $("applyDay").disabled=value===E.currentDate(state);
@@ -123,8 +137,11 @@ function pickDate(value){
 function showCalendar(){
   if(state.complete)return;
   const now=E.currentDate(state),grid=$("dateChoices");grid.replaceChildren();
-  $("dateHelp").textContent=state.phase?(state.match?"比赛已开始，可切换到其他轮的比赛日，结算结果仍由你确认。":"白天已锁定。可以切换养成日，保留夜晚的实际压力和活动。"):"按关卡天数选择当前进度。每轮有两个养成日和一个比赛日。";
-  for(const d of E.dates(state.sim.rounds)){
+  const len=E.span(state);
+  grid.classList.toggle("variableDates",len!==2);
+  grid.classList.toggle("fourDayDates",len===3);
+  $("dateHelp").textContent=state.phase?(state.match?"比赛已开始，可改到其他轮的比赛日，结算结果由你确认。":"已锁定白天安排。切换养成日时，保留夜晚的实际压力和活动。"):`每轮有 ${len} 个养成日和 1 个比赛日，每 ${len+1} 天比赛一次。`;
+  for(const d of E.dates(state.sim.rounds,len)){
     if(d.slot===1){
       const head=document.createElement("span");head.textContent="第 "+d.r+" 轮";grid.append(head);
     }
@@ -163,9 +180,10 @@ function editableNumber(id,value,blank=false){
   if(q.valueAsNumber!==value&&!(blank&&value===0&&!q.value))q.value=value;
 }
 function inputError(){
-  const q=[$("day"),$("talkValue"),$("nextTalkValue"),...E.I.flatMap(i=>[$("p"+i),$("actual"+i)]),...["w","g","need"].map($)].find(v=>!v.disabled&&!v.validity.valid);
+  const q=[$("daysPerRound"),$("day"),$("talkValue"),$("nextTalkValue"),...E.I.flatMap(i=>[$("p"+i),$("actual"+i)]),...["w","g","need"].map($)].find(v=>!v.disabled&&!v.validity.valid);
+  if(q?.id==="daysPerRound")return "每轮养成日请填 1～99 的整数。";
   if(q?.id.endsWith("Value"))return "情绪管理减压须为 0～100 的整数。";
-  return !q?"":q.id==="day"?`请输入 1 至 ${state.sim.rounds*2} 的养成日。`:q.id.startsWith("p")||q.id.startsWith("actual")?"压力须为 0～100 的整数。":"属性份数必须为非负数。";
+  return !q?"":q.id==="day"?`请输入 1 至 ${E.totalDays(state)} 的养成日。`:q.id.startsWith("p")||q.id.startsWith("actual")?"压力须为 0～100 的整数。":"属性份数必须为非负数。";
 }
 function alertText(value){
   $("status").textContent=value;$("status").hidden=!value;
@@ -183,6 +201,14 @@ function receive(q){
     return;
   }
   const v=q.value===""?0:q.valueAsNumber;
+  if(q.id==="daysPerRound"){
+    const next=E.setLength(state,v);
+    if(next!==state){
+      push();const prev=E.calendar(state);state=next;
+      if(prev.j>v)note("本轮天数缩短，已定位到本轮最后一个养成日，其他数值不变");
+    }
+    refresh();return;
+  }
   if(q.id==="talkValue"||q.id==="nextTalkValue"){
     if(q.id==="talkValue"){
       if(state.talk===state.nextTalk){state.nextTalk=v;editableNumber("nextTalkValue",v)}
@@ -199,7 +225,7 @@ function receive(q){
       const typing=document.activeElement===q;
       if(!typing||!typingDay)push();
       typingDay=typing;
-      state=E.setDate(state,E.calendar(v).day);
+      state=E.setDate(state,E.calendar(v,E.span(state)).day);
     }
     refresh(true);
   }
@@ -217,8 +243,9 @@ function bring(){
 }
 function go(won){
   if(state.complete||state.forming||(!state.directMatch&&(inputError()||!days||days[0].pending)))return;
+  const played=!!(state.match||state.directMatch);
   push();state=E.advance(state,days?.[0],won);refresh();bring();
-  note(state.complete?"本关养成已结束":"已进入第 "+state.day+" 养成日"+(state.day%2===1?(won?" · 全员减 10":" · 未减压"):""));
+  note(state.complete?"本关养成已结束":"已进入第 "+state.day+" 养成日"+(played?(won?" · 全员减 10":" · 未减压"):""));
 }
 const chip=(s,k)=>`<span class="chip ${k}">${s}</span>`;
 const actionText=label=>esc(label).replace("＋","＋<wbr>");
@@ -307,11 +334,26 @@ function drawTable(z){
   }
 }
 function initNight(){
-  group("method",[[0,"情绪管理"],[1,"夜聊大会"]],v=>{
-    if(!state.phase||v===state.eve.mode)return;
+  group("method",[[0,"情绪管理"],[1,"夜聊大会"],[2,"奇迹杯"]],v=>{
+    if(!state.phase||v===state.eve.mode||v===1&&!state.sim.considerGroup||v===2&&!state.sim.considerCup)return;
     state.eve.mode=v;state.eve.lucky=-1;refresh();
   });
-  for(const [id,k] of [["manager","target"],["lucky","lucky"]]){
+  for(const [key,mode] of [["considerGroup",1],["considerCup",2]]){
+    $(key).onchange=()=>{
+      if(!state.phase)return;
+      const enabled=$(key).checked;state.sim[key]=enabled;
+      if(!enabled){
+        if(state.eve.mode===mode)state.eve.mode=0;
+        if(mode===1)state.eve.lucky=-1;
+        else{state.eve.cupWin=null;state.eve.cupWho=-1}
+      }
+      refresh();
+    };
+  }
+  group("cupResult",[[1,"胜利 · MVP −70"],[0,"失败 · SVP −50"]],v=>{
+    if(state.eve.cupWin!==!!v){state.eve.cupWin=!!v;state.eve.cupWho=-1;refresh()}
+  });
+  for(const [id,k] of [["manager","target"],["lucky","lucky"],["cupWho","cupWho"]]){
     $(id).onchange=()=>{
       state.eve[k]=+$(id).value;
       refresh();
@@ -327,7 +369,7 @@ function initNight(){
   $("dateWho").onchange=()=>{state.pick=+$("dateWho").value;state.lock=null;refresh()};
   $("rounds").onchange=()=>{
     const r=+$("rounds").value;
-    if(r*2<state.day){$("rounds").value=state.sim.rounds;note("请先将养成日调到第 "+r*2+" 天以内");return}
+    if(r*E.span(state)<state.day){$("rounds").value=state.sim.rounds;note("请先将养成日调到第 "+r*E.span(state)+" 天以内");return}
     push();state.sim.rounds=r;state.lock=null;refresh()
   };
   $("noEvent").onclick=()=>{
@@ -408,7 +450,7 @@ function describeClear(){
 function requestClear(){
   $("clearRun").checked=false;
   chooseStart($("clearDay"));
-  $("keepProgress").textContent=state.directMatch?"默认保留第 "+state.day/2+" 轮比赛日进度。":state.phase?
+  $("keepProgress").textContent=state.directMatch?"默认保留第 "+E.calendar(state).r+" 轮比赛日进度。":state.phase?
     "当前已确认的安排及结算将取消，返回第 "+state.day+" 养成日白天。":"默认保留第 "+state.day+" 养成日的进度。";
   describeClear();$("clearTeamDialog").showModal();
 }
@@ -437,11 +479,11 @@ function showVacancies(){
   $("finish").hidden=true;$("finish").replaceChildren();
   $("teamEdit").hidden=false;$("profileEdit").hidden=true;
   $("undo").disabled=!past.length;$("share").disabled=false;
-  for(const id of ["status","actiontext","preview","todayNumbers","showResult","talkbox","traits","goalInfo","gain","buttons","showInfo","pinSummary","eventdelta","primary","secondary","manager","lucky","dateWho"])$(id).replaceChildren();
+  for(const id of ["status","actiontext","preview","todayNumbers","showResult","talkbox","traits","goalInfo","gain","buttons","showInfo","pinSummary","eventdelta","primary","secondary","manager","lucky","cupWho","dateWho"])$(id).replaceChildren();
   for(const cell of $("squad").querySelectorAll(".member b,.role,.do,.nightval,.press"))cell.replaceChildren();
-  const n=teamNames.filter(Boolean).length,c=E.calendar(state.day);
+  const n=teamNames.filter(Boolean).length,c=E.calendar(state);
   $("emptyProgress").textContent="已设置 "+n+" / 4 人";
-  $("emptyWhen").textContent=E.dates(state.sim.rounds)[E.currentDate(state)-1].label+"　还需添加 "+(4-n)+" 名队员";
+  $("emptyWhen").textContent=E.dates(state.sim.rounds,E.span(state))[E.currentDate(state)-1].label+"　还需添加 "+(4-n)+" 名队员";
   const places=$("emptyPlaces");places.replaceChildren();
   for(const i of E.I){
     const b=document.createElement("button"),who=document.createElement("b"),slot=document.createElement("small"),meta=document.createElement("span");
@@ -456,26 +498,43 @@ function nightSelect(id,blank,v){
   E.I.forEach(i=>s.add(new Option(num(i),String(i))));s.value=v;
 }
 function renderNight(z){
-  const e=state.eve,{normal,group:party,bestMode}=z.advice;
+  const e=state.eve,{normal,bestMode,cup}=z.advice,sim=state.sim;
   const prev=z.adjusted||z.day,delta=E.I.filter(i=>e.actual[i]!==prev[i]).map(i=>num(i)+" "+(e.actual[i]>prev[i]?"+":"")+(e.actual[i]-prev[i]));
   $("eventdelta").textContent=delta.length?delta.join("　"):"实际压力与预计一致";
   $("noEvent").disabled=!delta.length;
+  $("considerGroup").checked=!!sim.considerGroup;$("considerCup").checked=!!sim.considerCup;
+  $("method").children[1].hidden=!sim.considerGroup;
+  $("method").children[2].hidden=!sim.considerCup;
   select("method",e.mode);
-  $("individual").hidden=!!e.mode;$("together").hidden=!e.mode;
-
-  const explain=bestMode?"夜聊大会":"情绪管理 · "+num(normal.h);
+  $("individual").hidden=e.mode!==0;$("together").hidden=e.mode!==1;$("cupPanel").hidden=e.mode!==2;
+  const awarded=E.cupKnown(e),chosen=typeof e.cupWin==="boolean",role=e.cupWin?"MVP":"SVP";
+  const explain=bestMode===2?"奇迹杯 · "+role+" "+num(e.cupWho):bestMode===1?"夜聊大会":"情绪管理 · "+num(normal.h);
   $("talkbox").innerHTML=`${icon("moon")}<strong>推荐 · ${esc(explain)}</strong><span>${bestMode?"情绪管理首选 "+esc(num(normal.h)):"单人可减 "+Math.min(e.actual[normal.h],state.talk)}</span>`;
   nightSelect("manager","自动推荐 · "+num(normal.h),e.target);
   nightSelect("lucky","等待游戏结算，选择实际队员",e.lucky);
-  $("drawInfo").textContent=z.pending?"暂只计全员 −10。请填入实际抽中的队员，填写后才能进入下一天。":e.lucky>=0?num(e.lucky)+" 本次合计减 25，最低减至 0。":"";
-
+  $("drawInfo").textContent=e.lucky<0?"暂只计全员 −10。请填入实际抽中的队员。":num(e.lucky)+" 本次合计减 25，最低减至 0。";
+  select("cupResult",chosen?Number(e.cupWin):-1);
+  $("cupLabel").textContent=chosen?"本场 "+role:"获奖队员";
+  nightSelect("cupWho",chosen?"选择实际 "+role:"请先选择胜负",e.cupWho??-1);
+  $("cupWho").disabled=!chosen;
+  $("cupInfo").textContent=awarded?`${role} · ${num(e.cupWho)}　${e.actual[e.cupWho]} → ${cup.end[e.cupWho]}，实减 ${e.actual[e.cupWho]-cup.end[e.cupWho]}。`:"按游戏结果选择胜负和队员，填完才计入减压。";
+  $("cupAdvice").hidden=!sim.considerCup||e.mode===2;
+  const tips=z.advice.cupCases.map((ids,i)=>ids.length?(i?"失败时 SVP":"胜利时 MVP")+" 为 "+ids.map(num).join("、"):"").filter(Boolean);
+  $("cupAdvice").textContent=cup?`奇迹杯按已填结果比较，${role} ${num(e.cupWho)} 可减 ${e.actual[e.cupWho]-cup.end[e.cupWho]}。`:
+    tips.length?"奇迹杯可能更有利的情况包括"+tips.join("，或")+"。未填实际结果前不扣压力。":"按当前压力，奇迹杯各结果都不会优于上方推荐。仍可选择并按实结算。";
   const amount=e.actual.reduce((a,v,i)=>a+v-z.end[i],0);
-  $("nightTotal").textContent=`${z.pending?"保底":"实际"}共减 ${amount}　·　夜后最高 ${Math.max(...z.end)}`;
+  $("nightTotal").textContent=z.pending&&e.mode===2?"待填写胜负和获奖队员":`${z.pending?"保底":"实际"}共减 ${amount}　·　夜后最高 ${Math.max(...z.end)}`;
 }
 function render(){
-  const o=state,night=o.phase===1,c=E.calendar(o.day);
+  const o=state,night=o.phase===1,c=E.calendar(o);
+  editableNumber("daysPerRound",c.len);
+  for(const b of $("daysPerRound").parentElement.querySelectorAll("button"))b.disabled=+b.dataset.inc<0?c.len<=1:c.len>=99;
+  if($("rounds").dataset.length!==String(c.len)){
+    $("rounds").dataset.length=c.len;
+    $("rounds").replaceChildren(...[1,2,3,4,5].map(r=>new Option(`${r} 轮 · ${r*(c.len+1)} 天`,r)));
+  }
   select("n",o.n,night);select("k",o.k,night);select("nextK",o.nextK,night);
-  $("nextTalkValue").disabled=night||c.j===2;$("importHub").hidden=night;
+  $("nextTalkValue").disabled=night||c.last;$("importHub").hidden=night;
   $("firstLabel").textContent=o.n===1?"核心队员":"核心一";
   $("secondLabel").hidden=o.n===1;
   for(const [i,id] of ["primary","secondary"].entries()){
@@ -485,13 +544,15 @@ function render(){
     select.value=String(o.cores[i]);select.disabled=night;
   }
   $("day").disabled=night;
-  document.querySelectorAll(".daystep button").forEach(b=>b.disabled=night||(b.dataset.inc==="-1"?o.day===1:o.day>=o.sim.rounds*2));
+  document.querySelectorAll(".daystep button").forEach(b=>b.disabled=night||(b.dataset.inc==="-1"?o.day===1:o.day>=E.totalDays(o)));
   $("undo").disabled=!past.length;
   $("calendar").textContent="关卡第 "+c.day+" 天";
   $("lineup").innerHTML=`<strong>第 ${c.r} 轮</strong><span>轮内第 ${c.j} 养成日 · ${night?"夜晚":"白天"}</span>`;
-  $("timeline").innerHTML=["养成一","养成二","比赛"].map((v,i)=>`<span class="${i+1===c.j?"active":""}">${v}</span>`).join("");
+  const track=c.len<=4?Array.from({length:c.len},(_,i)=>"养成"+("一二三四"[i])):["养成 "+c.j+" / "+c.len,"剩 "+(c.len-c.j)+" 天"];
+  $("timeline").innerHTML=[...track,"比赛"].map((v,i)=>`<span class="${i===(c.len>4?0:c.j-1)?"active":""}">${v}</span>`).join("");
+  $("roundHint").textContent=`每 ${c.len+1} 天比赛一次，本轮比赛在关卡第 ${c.r*(c.len+1)} 天。养成日计数不含比赛。`;
   $("setup").hidden=night;$("small").hidden=o.k!==1;$("large").hidden=o.k===1;
-  $("forecastSettings").hidden=c.j===2;
+  $("forecastSettings").hidden=c.last;
   $("estimate").textContent=`明日预估 · ${names[o.nextK]} · 情绪管理 −${o.nextTalk}`;
   $("dayhead").querySelector("span").textContent=night?"核对压力与晚间活动":"今日安排";
   $("entry").textContent=night?(o.dated>=0?`${num(o.dated)} 白天约会已结算，预计压力已减 20（最低 0）。请核对实际压力。`:"按游戏里的日终数值修改实际压力，系统会重新推荐减压对象。白天行动已锁定。"):"点击白天安排即可修改。手动选择只在今天生效，其他人自动补位。";
@@ -499,7 +560,7 @@ function render(){
   $("dayTable").querySelector(".predicted").textContent=night?"预计":"白天压力";
   $("eventbar").hidden=!night;
   $("nightControls").hidden=!night;
-  $("nightHint").textContent=night?"如遇事件，先在表格填写实际压力。夜聊大会不使用情绪管理的减压值。":"约会可以先减压再行动。晚上可修正实际压力、选择夜聊大会。";
+  $("nightHint").textContent=night?"先核对实际压力。情绪管理数值不影响其他活动。":"约会可先减压。夜间可选活动在确认白天后设置。";
   $("traits").replaceChildren();
   E.I.forEach(i=>{if(o.notes?.[i]){const v=document.createElement("p");v.textContent=num(i)+" · "+o.notes[i];$("traits").append(v)}});
   $("traits").hidden=!$("traits").childElementCount;
@@ -525,26 +586,25 @@ function render(){
   if(night)renderNight(z);
   else $("talkbox").innerHTML=`${icon("moon")}<strong>情绪管理建议 · ${esc(num(h))}</strong><span>${(z.adjusted||z.day)[h]} → ${z.end[h]}　实减 ${(z.adjusted||z.day)[h]-z.end[h]}</span>`;
 
-  $("actiontext").textContent=night?(z.pending?"先填写随机减压结果":o.eve.mode?"夜聊大会":"情绪管理"):bs?`${E.showOf(o,z)?.title||names[bs]} · ${who(z.L)} 参播`:`训练 ${E.num[z.T]} 人 · 休息 ${4-E.num[z.T]} 人`;
+  $("actiontext").textContent=night?(z.pending?(o.eve.mode===2?"请填奇迹杯结果":"先填写随机减压结果"):["情绪管理","夜聊大会","奇迹杯"][o.eve.mode]):bs?`${E.showOf(o,z)?.title||names[bs]} · ${who(z.L)} 参播`:`训练 ${E.num[z.T]} 人 · 休息 ${4-E.num[z.T]} 人`;
   $("buttons").replaceChildren();
   if(!night)button("确认白天，进入夜晚","primary",stage);
-  else if(c.j===1)button("进入第 "+(o.day+1)+" 养成日","primary",()=>go(false));
+  else if(!c.last)button("进入第 "+(o.day+1)+" 养成日","primary",()=>go(false));
   else{
     button("进入比赛日 · 白天","primary",()=>{if(z.pending)return;push();state.match=true;refresh();document.querySelector(".plantop").scrollIntoView({block:"start"})});
   }
   const notices=[];
   if(bs&&!o.sim.shows.length&&bs<o.k)notices.push("按当前安排只能开"+names[bs]+"，原档位加成未计入。请确认该档开放，或调整参播人选。");
-  if(z.flip)notices.push(who(z.flip)+" 今日改做表演训练，补足感知缺口。");
   if(night&&peak>=100)notices.push("实际压力已满，晚间减压不能撤销惩罚。按之后两个自然日禁训计算，可在队员设置中调整。");
   if(o.sim.shows.length&&o.sim.people.some((q,i)=>(z.L&E.bits[i])&&q.skill.some(v=>v===null)))notices.push("有参播者未填写全部专长，空白项按 0 点校验。");
-  const second=c.j===1?(night||E.adjusted(o)?E.plan(E.forecast(o,z))?.[0]:days[1]):null;
+  const second=!c.last?(night||E.adjusted(o)?E.plan(E.forecast(o,z))?.[0]:days[1]):null;
   const left=o.sim.shows.length||o.sim.goal.value!==null?0:o.need-covered[1]-E.changeUnits(o,z);
   if(second){
-    const y=second,wi=y.T&E.core(o)&~y.flip;
-    const extra=E.gain(y,o,{k:o.nextK,s:"?",w:0,g:0})[1];
-    const secondGain=E.calc({...E.withoutDay(o),pins:E.automatic(),k:o.nextK,s:"?",w:0,g:0},y);
+    const y=second,groups=trainingGroups(y,o),tom={...E.withoutDay(o),pins:E.automatic(),k:o.nextK,s:"?",w:0,g:0};
+    const extra=E.gain(y,tom)[1],secondGain=E.calc(tom,y);
+    const moves=[["直播",y.L,"live"],...groups.map((m,i)=>[E.kinds[i],m,["will","logic","per"][i]]).filter(v=>v[1]),["休息",15&~(y.T|y.L),"rest"]];
     $("preview").innerHTML=`<div class="row"><h2>${icon("calendar")}第 ${o.day+1} 养成日预排</h2><span>${names[E.num[y.L]]} · 明晚 −${o.nextTalk}</span></div>
-    <div class="row moves">${[["直播",y.L,"live"],[E.kinds[0],wi,"will"],[E.kinds[2],y.T&~wi,"per"],["休息",15&~(y.T|y.L),"rest"]].map(([name,m,k])=>`<span>${chip(name,k)}${esc(who(m))}</span>`).join("")}<span>情绪管理 · ${esc(num(y.h))}</span></div>
+    <div class="row moves">${moves.map(([name,m,k])=>`<span>${chip(name,k)}${esc(who(m))}</span>`).join("")}<span>情绪管理 · ${esc(num(y.h))}</span></div>
     <p>两天共练 ${E.num[z.T]+E.num[y.T]} 人次，预计感知变化 ${E.clean(E.calc(o,z).per+secondGain.per)} 点。次日直播加成暂未计入。</p>`;
     if(E.num[y.L]<o.nextK)notices.push("下一养成日按压力降档预排。");
     if(left-extra>1e-6)notices.push("两天后感知预计还差 "+E.clean(left-extra)+" 份。");
@@ -554,12 +614,12 @@ function render(){
     <p>关卡第 ${c.day+1} 天是比赛日。按实际结果进入下一轮。</p>`;
     if(left>1e-6)notices.push("比赛前感知还差 "+E.clean(left)+" 份。");
   }
-  if(z.pending)$("preview").insertAdjacentHTML("afterbegin",'<div class="pendingText">仅按全队减 10 预览，随机减压尚未结算。</div>');
+  if(z.pending)$("preview").insertAdjacentHTML("afterbegin",'<div class="pendingText">'+(o.eve.mode===2?"奇迹杯待结算，预览暂未扣减。":"仅按全队减 10 预览，随机减压尚未结算。")+'</div>');
   alertText(notices.join(" "));enable(true);
   if(z.pending)$("buttons").querySelectorAll("button").forEach(b=>b.disabled=true);
 }
 function refresh(skip=false){
-  E.upgrade(state);$("day").max=state.sim.rounds*2;teamNames=E.team(state);
+  E.upgrade(state);$("day").max=E.totalDays(state);teamNames=E.team(state);
   $("setDay").hidden=!!state.complete;
   $("emptyTeam").hidden=!state.forming;
   if(state.phase&&!state.eve)state.eve=E.evening(state);
@@ -603,7 +663,7 @@ $("reset").onclick=()=>{
  chooseStart($("startDay"));$("restartAt").hidden=false;
  modal("重新开局","可从指定天数开始。保留队员、专长、训练增量、人数上限和关卡长度，清空属性进度、压力、禁训及本轮数据。只想改日期请用「设置天数」。","重新开局",()=>{
  push();const old=state.sim;state={...E.initial(),n:state.n,cores:state.cores.slice(),talk:state.talk,nextTalk:state.talk,team:teamNames.slice(),notes:state.notes?.slice()||["","","",""]};
- Object.assign(state.sim,{limit:old.limit,rounds:old.rounds,compact:old.compact,boardSeen:!!old.boardSeen,people:old.people.map(p=>({...E.copy(p),v:[null,null,null],earned:[0,0,0]}))});E.finishRoster(state);state=E.setDate(state,+$("startDay").value,true);refresh()
+ Object.assign(state.sim,{daysPerRound:E.span({sim:old}),considerGroup:!!old.considerGroup,considerCup:!!old.considerCup,limit:old.limit,rounds:old.rounds,compact:old.compact,boardSeen:!!old.boardSeen,people:old.people.map(p=>({...E.copy(p),v:[null,null,null],earned:[0,0,0]}))});E.finishRoster(state);state=E.setDate(state,+$("startDay").value,true);refresh()
  });
 };
 $("modal").addEventListener("close",()=>{$("restartAt").hidden=true});

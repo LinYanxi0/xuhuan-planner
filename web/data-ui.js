@@ -219,7 +219,7 @@ function rowCheck(name,desc,known,done){
    const ratio=(now,goal,suffix,inc=0)=>`${now===null?(inc?"基数未知，累计 +"+number(inc):"未填"):number(now)} / ${goal===null?"未设目标":number(goal)+suffix}${now!==null&&goal!==null&&now<goal?" · 还差 "+number(goal-now)+suffix:""}`;
    let html=rowCheck("团队粉丝",ratio(s.fans,g.fans,"",s.fanAdd),s.fans!==null&&g.fans!==null,s.fans>=g.fans);
    html+=rowCheck("芯盒总星数",ratio(s.chips,g.chips," 星"),s.chips!==null&&g.chips!==null,s.chips>=g.chips);
-   const v=E.progress(g,s.people.map(p=>p.v[2]));
+   const v=E.progress(g,s.people.map(p=>p.v[2]),s.sense);
    if(g.type==="owned")html+=rowCheck("当前持有心得卡",ratio(s.owned,g.cards," 张"),s.owned!=null&&g.cards!=null,s.owned>=g.cards);
    else if(g.type==="cards")html+=rowCheck("本关购买心得卡",ratio(s.purchases,g.cards," 次"),s.purchases!==null&&g.cards!=null,s.purchases>=g.cards);
    else if(v){
@@ -237,9 +237,28 @@ function rowCheck(name,desc,known,done){
      ${r.offset[j]?'<small class="manualMark">修正 '+signed(r.offset[j])+(x!==r.estimate[j]+r.offset[j]?" · 最低 0":"")+'</small>':""}
      <small>${r.post[j]!==null?number(o.sim.people[i].v[j])+" → "+number(r.post[j]):"累计 "+signed(o.sim.people[i].earned[j]+x)}</small>${r.post[j]!==null?'<small class="sampleGrade">参考 '+E.gradeHint(j,r.post[j])+'</small>':""}</button>`).join("")}</div>`).join("")+"</div>";
  }
+ function basis(o,z,jobs){
+   const card=E.showOf(o,z),s=o.sim;
+   const stream=!z.L?"今天没有安排直播。":card?`${esc(card.title)} · ${dname(z.anchor)} 主持。${s.selected>=0?"只比较指定场次。":"已比较符合专长和人数要求的组合。"}${s.compact?"达标后优先少上人。":""}本场粉丝 ${card.fans===null?"未填":"+"+number(card.fans)}，积分 ${card.pts===null?"未填":"+"+number(card.pts)}。`:"快捷模式按档位估算。填入候选直播后可比较门槛、主持人和实际收益。";
+   const reasons=jobs.map((job,i)=>{
+     const row=E.trainingKind(job),p=s.people[i],primary=E.isCore(o,i)?0:2;
+     const pinned=o.pins?.[i]>=0;
+     if(row<0)return `<div class="whyRow"><b>${dname(i)} · ${E.labels[job]}</b>　${pinned?"手动安排":o.ban?.[i]?"禁训中":"保留压力余量"}</div>`;
+     const values=p.t.map(t=>t[primary]),goal=E.dims[primary];
+     const why=pinned?"手动安排":values[row]===Math.max(...values)?goal+"增量最高":"优先补感知缺口";
+     const compare=values.map((v,j)=>{
+       const text=E.kinds[j].slice(0,2)+" +"+number(v);
+       return j===row?"<strong>"+text+"</strong>":text;
+     }).join("　");
+     return `<div class="whyRow"><b>${dname(i)} · ${E.kinds[row]}</b>　${why}<span>${goal}　${compare}</span></div>`;
+   }).join("");
+   return `<details class="basis"><summary>为什么这样排 · 查看三种训练的收益</summary><p>${stream}</p>
+     <p>先保证压力低于 100，尊重手动安排和禁训。辅助比较感知，核心比较意志，核心可为感知门槛调整训练。下表仅比较单次训练，不含直播与事件。</p>${reasons}</details>`;
+ }
  function detail(o,z){
    const card=E.showOf(o,z),jobs=E.actions(z,o,o.pins);
    return `<div class="row topwrap"><h2>今日属性变化</h2>${btn("editDelta","修改今日变化")}</div>${rows(o,z)}
+     ${basis(o,z,jobs)}
      <details class="decomp"><summary>逐人查看训练、直播与事件修正</summary>
      <div class="helper">按意志 / 逻辑 / 感知排列</div>
      ${E.calc(o,z).rows.map((r,i)=>`<div class="split"><b>${dname(i)}</b><span>${E.kinds[E.trainingKind(jobs[i])]||"未训练"} ${r.tr.map(number).join(" / ")}</span><span>直播 ${r.live.map(number).join(" / ")}</span>${r.offset.some(x=>x!==0)?`<span class="manualMark">修正 ${r.offset.map(signed).join(" / ")}</span>`:""}</div>`).join("")}</details>
@@ -250,7 +269,7 @@ function rowCheck(name,desc,known,done){
   document.querySelector(".workspace").hidden=m;
   $("finish").hidden=!m;
   $("profileEdit").hidden=$("teamEdit").hidden=night||!!o.complete;
-  $("rounds").value=s.rounds;$("rounds").disabled=night;$("day").max=2*s.rounds;
+  $("rounds").value=s.rounds;$("rounds").disabled=night;$("day").max=E.totalDays(o);
   for(const f of ["k","nextK"])for(const b of $(f).children)b.disabled=night||(+b.value>s.limit);
   $("fast").hidden=live;$("oldNeed").hidden=s.goal.value!==null;
   $("editStreams").textContent=live?"编辑直播":"填写点数";
@@ -285,9 +304,9 @@ function rowCheck(name,desc,known,done){
   $("gain").innerHTML=[["训练人次",gain.count,"人次"],["核心意志",signed(gain.will),"点"],["全队感知",signed(gain.per),"点"]].map(([n,v,u])=>`<div><small>${n}</small><b>${v}</b><span>${u}</span></div>`).join("");
   }
   if(!m)return;
-  const win=o.complete?.win,done=!!o.complete,last=o.day===s.rounds*2,cur=direct?s:E.apply(o,z),end=E.after(direct?o.p:z.end,!!win);
+  const win=o.complete?.win,done=!!o.complete,last=o.day===E.totalDays(o),cur=direct?s:E.apply(o,z),end=E.after(direct?o.p:z.end,!!win);
   const total=(a,b)=>a===null?"累计 "+signed(b):number(a);
-  $("finish").innerHTML=`<div class="row topwrap"><div><div class="eyebrow">关卡第 ${o.day*1.5} 天　·　第 ${o.day/2} / ${s.rounds} 轮</div><h2>${done?"本关养成结束":"比赛日 · 白天"}</h2></div><span class="statuschip">${done?(win?"达标获胜 · 已减压":"已结算 · 无减压"):"今日无训练、直播或晚间活动"}</span></div>
+  $("finish").innerHTML=`<div class="row topwrap"><div><div class="eyebrow">关卡第 ${E.calendar(o).day+1} 天　·　第 ${E.calendar(o).r} / ${s.rounds} 轮</div><h2>${done?"本关养成结束":"比赛日 · 白天"}</h2></div><span class="statuschip">${done?(win?"达标获胜 · 已减压":"已结算 · 无减压"):"今日无训练、直播或晚间活动"}</span></div>
    ${direct?'<div class="tip matchJump">直接接入比赛日。未补算此前的直播、训练和晚间活动，当前压力及属性按已录数据结算。</div>':""}
    <div class="matchTotals">团队粉丝　<b>${total(cur.fans,cur.fanAdd)}</b>　　 积分　<b>${total(cur.pts,cur.ptAdd)}</b></div>
    <div class="matchChecks">${targets(o,z)}</div>

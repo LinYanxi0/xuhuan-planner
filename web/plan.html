@@ -31,12 +31,15 @@
     <aside>
       <section class="panel control settings">
         <div class="row"><h2 data-icon="calendar">当前进度</h2><span id="calendar" class="meta"></span></div>
-        <div class="row rounds"><label for="rounds">关卡总轮数</label><select id="rounds"><option value="1">1 轮 · 3 天</option><option value="2">2 轮 · 6 天</option><option value="3">3 轮 · 9 天</option><option value="4">4 轮 · 12 天</option><option value="5">5 轮 · 15 天</option></select></div>
+        <div class="row rounds"><label for="rounds">关卡总轮数</label><select id="rounds"></select></div>
+        <div class="row rounds"><label for="daysPerRound">每轮养成日</label>
+          <div class="step relief"><button type="button" data-inc="-1" aria-label="每轮少一天">−</button><input id="daysPerRound" type="number" min="1" max="99" step="1" inputmode="numeric" required value="2"><button type="button" data-inc="1" aria-label="每轮多一天">＋</button></div>
+        </div>
         <label for="day" class="fieldlabel">累计第几养成日</label>
         <div class="step daystep"><button type="button" data-inc="-1" aria-label="前一养成日">−</button><input id="day" type="number" inputmode="numeric" min="1" max="10" step="1" required><button type="button" data-inc="1" aria-label="后一养成日">＋</button></div>
         <div id="lineup" class="row"></div>
         <div class="timeline" id="timeline"></div>
-        <div class="helper">这里不计比赛日。更改天数保留全部已填数据。</div>
+        <div class="helper" id="roundHint">每轮养成结束后，加 1 个比赛日。</div>
         <button type="button" class="calendarLink" id="midStart">从中途接入 · 按关卡天数选择</button>
         <hr>
         <div class="row field"><span>核心阵容</span><div class="seg" id="n" role="group" aria-label="核心阵容"></div></div>
@@ -111,6 +114,11 @@
           <div id="talkbox"></div>
           <div id="nightControls" hidden>
             <div class="row eventLabel"><b>今晚活动</b><span>只能选一项</span></div>
+            <div class="nightPrefs">
+              <label><input type="checkbox" id="considerGroup">考虑夜聊大会</label>
+              <label><input type="checkbox" id="considerCup">考虑奇迹杯</label>
+              <span>记住勾选</span>
+            </div>
             <div class="seg full" id="method" role="group" aria-label="今晚活动"></div>
             <div id="individual">
               <label for="manager">情绪管理对象</label><select id="manager"></select>
@@ -119,6 +127,13 @@
               <label for="lucky">全员 −10，实际额外减 15 的队员</label><select id="lucky"></select>
               <p class="helper" id="drawInfo"></p>
             </div>
+            <div id="cupPanel" hidden>
+              <div class="cupLabel">奇迹杯结果</div>
+              <div id="cupResult" class="seg full" role="group" aria-label="奇迹杯结果"></div>
+              <label id="cupLabel" for="cupWho">获奖队员</label><select id="cupWho"></select>
+              <p id="cupInfo" class="helper" role="status"></p>
+            </div>
+            <p class="helper" id="cupAdvice" hidden></p>
             <div class="row" id="nightTotal"></div>
           </div>
           <div class="gainrow" id="gain"></div>
@@ -133,12 +148,13 @@
         <p>核心可以在任意位置。直接选名字切换核心，或在「队员设置」中移动整行，已导入的属性、压力与手动安排会跟随本人。手动指定的动作优先于自动推荐。</p>
         <p>体能训练、策略训练、表演训练分别对应意志、逻辑、感知。每种训练都能增加三项属性，具体数值以「专长与训练」中该队员的单次训练增量为准。若参播人数低于今日最高档，按实际人数定档，原档位加成不计。</p>
         <p>每人每天最多参播和训练各一次。直播加 20、训练加 30、休息减 30，休息时不参播也不训练。白天结束后可修正实际压力，已完成的行动保持不变。</p>
-        <p>情绪管理让一人按设置值减压，默认 56。夜聊大会让所有人减 10，再随机给一人减 15。两项互斥。约会默认在白天行动前先给一人减 20，也可选择行动后结算。所有压力最低减至 0。</p>
+        <p>情绪管理给一人减压，默认 56。勾选后可将夜聊大会或奇迹杯加入比较，每晚只选一个活动。夜聊大会全员减 10，实际抽中的一人再减 15。奇迹杯胜利仅 MVP 减 70，失败仅 SVP 减 50，结果和人选每晚重新填写，与轮末比赛独立。压力最低为 0。</p>
         <p>发生随机事件后，优先保留下次直播和核心训练机会，再比较可训练人数、最高压力与总压力。抽取结果揭晓前，夜聊大会仅按保底减压推荐。禁训默认按两个自然日计算，比赛日也计入，可在队员设置里校正。</p>
         <p>晨压加上白天行动必须小于 100。优先开你选的最高档，人数压力不允许时尝试降档。若当天并没开放该档，请按实际选项调整。</p>
-        <p>快捷模式按直播规模和训练份数估算。填写具体直播后，按唱歌、跳舞、游戏、杂谈逐项相加，只有满足全部要求的组合才参选。主持人也获得参与者加成。每位队员的训练增量可独立调整。</p>
+        <p>先排除会爆压、禁训或违反手动安排的方案。训练按每名队员录入的九个数比较。辅助取感知增量最高的一项，核心优先意志。有感知数值门槛时，会比较核心改练其他项目能否达标。逻辑作为同收益时的参考。</p>
+        <p>快捷模式按直播规模和训练比例估算，感知缺口的 1 份以该队员一次训练最多能增加的感知为准。填写具体直播后，按唱歌、跳舞、游戏、杂谈逐项相加，校验人数上限与指定主持人。所有参播者获得参与者加成，主持人再拿额外加成。</p>
         <p>优先安排可行的直播。无人可参播或没有满足要求的场次时，照常安排训练和休息。游戏事件导致无法开播时，可勾选「今日不开播」。已指定的直播会取消，组合行动保留训练，只直播的队员恢复自动。下一养成日重新判断。</p>
-        <p>再比较已知门槛、核心意志、下一轮余力和收益。按当前轮剩余的养成日预排，最后一轮不为下轮留压力。次日未知直播增量不计入预估。</p>
+        <p>在可开播的方案中，先比较已知的粉丝和感知目标，再比较次日开播机会、参播人数偏好、核心意志、后续训练余力和其他收益。芯盒星数和心得卡由你核对。每次比较今天和本轮下一养成日，明日直播奖励未知时不预加，每天按新数据重排。</p>
         <p>白天开始时可导入四人整队图，识别名称、意志、逻辑、感知和四项直播专长。整队图没有压力，首次导入默认 0，之后按姓名保留晨压。个人详情图仍读取图中的压力。</p>
         <p>各项训练的初始增量来自截图，仅用于估算。等级参考来自数字与圆环进度。只有在比赛条件中填入门槛或采用推算值后，才会按它排班。角色星级与芯盒星数、购买次数与持有张数分别记录。</p>
       </details>

@@ -10,6 +10,15 @@ from github_release import missing
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_readme_has_current_release_notes(self):
+        version = ver.feature_version()
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        first_section = readme.split("\n## ", 2)[1]
+        heading, _, notes = first_section.partition("\n")
+        self.assertEqual(heading.strip(), "当前版本 v" + version)
+        self.assertTrue(any(s.startswith("- ") and s[2:].strip() for s in notes.splitlines()))
+        self.assertIn(f"/releases/download/v{version}/xuhuan-planner-{version}.zip", notes)
+
     def test_semver(self):
         self.assertEqual(ver.version_tuple("1.3.0"), (1, 3, 0))
         with self.assertRaises(ValueError):

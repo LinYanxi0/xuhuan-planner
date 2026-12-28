@@ -39,22 +39,33 @@ const Growth=(base=>{
   const ix=examples.indexOf(name==="塔菲"?"永雏塔菲":name==="东爱璃Lovely"?"东爱璃":name);
   return {star:null,skill:ix<0?[null,null,null,null]:samples[ix].slice(),v:nil(),t:rates(),earned:zeros()};
  };
- const blank=names=>({rounds:5,limit:3,people:names.map(person),fans:null,pts:null,chips:null,fanAdd:0,ptAdd:0,
+ const blank=names=>({rounds:5,daysPerRound:2,considerGroup:false,considerCup:false,limit:3,people:names.map(person),fans:null,pts:null,chips:null,fanAdd:0,ptAdd:0,
    goal:goal(),purchases:0,owned:null,sense:null,slots:null,capacity:36,shows:[],last:[],selected:-1,compact:false,boardSeen:false});
  function initial(){
   const o=base.initial();o.cores=[0,1];o.team=examples.slice();o.sim=blank(o.team);o.date=false;o.pick=-1;o.before=true;return o;
  }
  // A date correction changes only the time pointer. It never runs an action,
  // advances a match, or substitutes a different round's goals.
- function dates(rounds){
-   return Array.from({length:rounds*3},(_,i)=>{
-     const r=Math.floor(i/3)+1,slot=i%3+1,match=slot===3,day=(r-1)*2+Math.min(slot,2);
+ function dates(rounds,len=2){
+   return Array.from({length:rounds*(len+1)},(_,i)=>{
+     const r=Math.floor(i/(len+1))+1,slot=i%(len+1)+1,match=slot===len+1,day=(r-1)*len+Math.min(slot,len);
      return {r,day,slot,match,calendar:i+1,label:"第 "+(i+1)+" 天 · 第 "+r+" 轮 · "+(match?"比赛日":"养成日 "+day)};
    });
  }
- const currentDate=o=>base.calendar(o.day).day+Number(!!(o.match||o.directMatch));
+ const currentDate=o=>base.calendar(o).day+Number(!!(o.match||o.directMatch));
+ const totalDays=o=>o.sim.rounds*base.span(o);
+ function setLength(o,len){
+   if(!Number.isInteger(len)||len<1||len>99||len===base.span(o)||o.complete)return o;
+   const {r,j}=base.calendar(o);
+   // Preserve the round and position without simulating days or settling a match.
+   const day=(r-1)*len+(o.match||o.directMatch?len:Math.min(j,len));
+   const next={...o,day,sim:{...o.sim,daysPerRound:len}};
+   if(!o.phase)next.lock=null;
+   delete next.preview;
+   return next;
+ }
  function setDate(o,value,initializing=false){
-   const d=dates(o.sim.rounds)[value-1];
+   const d=dates(o.sim.rounds,base.span(o))[value-1];
    if(!d||!Number.isInteger(value)||o.complete||(o.phase&&d.match!==!!o.match))return o;
    const result={...o,day:d.day};
    if(!o.phase&&d.match)result.directMatch=true;
@@ -76,7 +87,7 @@ const Growth=(base=>{
    fresh.team=["","","",""];
    fresh.talk=o.talk;fresh.nextTalk=fromStart?o.talk:o.nextTalk;
    fresh.before=o.before!==false;
-   for(const k of ["rounds","limit","compact"])s[k]=prior[k];
+   for(const k of ["rounds","daysPerRound","considerGroup","considerCup","limit","compact"])s[k]=prior[k];
    s.boardSeen=!!prior.boardSeen;
    if(!fromStart){
      for(const k of ["day","k","s","w","g","nextK"])fresh[k]=o[k];
@@ -94,6 +105,9 @@ const Growth=(base=>{
   if(!o.cores)o.cores=[0,1];
   if(o.before===undefined)o.before=!o.phase;
   const s=o.sim;
+  s.daysPerRound??=2;
+  s.considerGroup??=o.eve?.mode===1;
+  s.considerCup??=false;
   if(s.purchases===undefined)s.purchases=null;
   if(s.owned===undefined)s.owned=null;
   if(s.sense===undefined)s.sense=null;
@@ -103,7 +117,7 @@ const Growth=(base=>{
     const z=base.plan(o)?.[0];
     if(z){o.dated=z.dateTarget;o.eve.actual=base.chat(o.eve.actual,o.dated,20);o.eve.date=false;o.eve.pick=-1}
   }
-  if(o.day>o.sim.rounds*2){o.day=2*o.sim.rounds;o.lock=null;o.phase=0;o.preview=null;delete o.eve;delete o.complete}
+  if(o.day>totalDays(o)){o.day=totalDays(o);o.lock=null;o.phase=0;o.preview=null;delete o.eve;delete o.complete}
   return o;
  }
  const numeric=x=>Number.isFinite(x)&&x>=0&&x<=1e12;
@@ -119,6 +133,8 @@ const Growth=(base=>{
  function simOK(s){
   const g=s?.goal;
   return !!g&&(s.boardSeen===undefined||typeof s.boardSeen==="boolean")&&range(s.rounds,1,5)&&range(s.limit,1,4)&&typeof s.compact==="boolean"&&
+    (s.daysPerRound===undefined||range(s.daysPerRound,1,99))&&
+    [s.considerGroup,s.considerCup].every(v=>v===undefined||typeof v==="boolean")&&
     vec(s.people,4,p=>p&&(p.star===null||range(p.star,1,5))&&vec(p.skill,4,x=>x===null||range(x,0,9999))&&vec(p.v,3,may)&&vec(p.earned,3,signed)&&vec(p.t,3,r=>vec(r,3)))&&
     [s.fans,s.pts,s.chips,g.fans,g.chips,g.value].every(may)&&numeric(s.fanAdd)&&numeric(s.ptAdd)&&
     range(g.count,1,4)&&["person","total","mean","cards","owned"].includes(g.type)&&str(g.grade,16)&&(g.met===null||range(g.met,0,4))&&
@@ -130,11 +146,12 @@ const Growth=(base=>{
   if(o.daily!==undefined&&!vec(o.daily,4,r=>vec(r,3,x=>Number.isSafeInteger(x)&&Math.abs(x)<=1e9)))return false;
   if(o.rerank!==undefined&&typeof o.rerank!=="boolean")return false;
   if(o.before!==undefined&&typeof o.before!=="boolean")return false;
-  if(o.directMatch!==undefined&&(o.directMatch!==true||o.phase||o.match||o.day%2||!o.sim))return false;
-  if(o.complete&&((!o.phase&&!o.directMatch)||!o.sim||o.day!==2*o.sim.rounds||typeof o.complete.win!=="boolean"))return false;
-  if(o.match&&(!o.phase||o.day%2||o.eve?.mode===1&&o.eve.lucky<0))return false;
+  if(o.directMatch!==undefined&&(o.directMatch!==true||o.phase||o.match||!base.calendar(o).last||!o.sim))return false;
+  if(o.complete&&(!o.sim||(!o.match&&!o.directMatch&&!o.phase)||o.day!==totalDays(o)||typeof o.complete.win!=="boolean"))return false;
+  if(o.eve?.mode===1&&o.sim?.considerGroup===false||o.eve?.mode===2&&!o.sim?.considerCup)return false;
+  if(o.match&&(!o.phase||!base.calendar(o).last)||(o.match||o.complete)&&base.pendingNight(o.eve))return false;
   if(o.pick!==undefined&&!range(o.pick,-1,3)||o.dated!==undefined&&!range(o.dated,-1,3)||o.date!==undefined&&typeof o.date!=="boolean")return false;
-  if(o.sim&&o.day>o.sim.rounds*2)return false;
+  if(o.sim&&o.day>totalDays(o))return false;
   if(o.phase&&!o.lock.L&&((o.program??-1)!==-1||(o.anchor??-1)!==-1))return false;
   if(o.phase&&o.lock.L&&o.sim?.shows?.length&&(!range(o.program,0,o.sim.shows.length-1)||!I.includes(o.anchor)||!(o.lock.L&bits[o.anchor])))return false;
   return true;
@@ -230,20 +247,33 @@ const Growth=(base=>{
   });
   return {rows,fans:z.L?q?.fans??null:0,pts:z.L?q?.pts??null:0,will:sum(base.leaders(o).map(i=>rows[i].delta[0])),per:sum(rows.map(a=>a.delta[2])),count:num[z.T]};
  }
+ const bestValue=(p,j)=>Math.max(...p.t.map(a=>a[j]));
+ function portions(o,rows,key){
+   return sum(rows.map((r,i)=>{
+     const points=bestValue(o.sim.people[i],2);
+     return points?r[key][2]/points:0;
+   }));
+ }
+ function gain(z,o,f=o){
+   if(!o?.sim)return base.gain(z,o,f);
+   const r=calc(o,z);
+   return [r.will,portions(o,r.rows,"estimate")];
+ }
  function changeUnits(o,z){
   if(!adjusted(o))return 0;
   const rows=z?calc(o,z).rows:null;
   return sum(o.sim.people.map((p,i)=>{
    const points=rows?rows[i].delta[2]-rows[i].estimate[2]:o.daily[i][2];
-   return p.t[2][2]>0?points/p.t[2][2]:0;
+   const amount=bestValue(p,2);
+   return amount>0?points/amount:0;
   }));
  }
- function progress(g,v){
-  if(g.value===null)return null;
+ function progress(g,v,sense=null){
+  if(g.value===null||g.type==="cards"||g.type==="owned")return null;
   const vals=v.filter(x=>x!==null).sort((a,b)=>b-a);
   if(g.type!=="person"){
-    if(vals.length!==4)return null;
-    const x=sum(vals)/(g.type==="mean"?4:1);
+    if(sense===null&&vals.length!==4)return null;
+    const x=(sense??sum(vals))/(g.type==="mean"?4:1);
     return {x,goal:g.value,done:x>=g.value,score:Math.min(g.value,x),known:true};
   }
   const x=vals.filter(x=>x>=g.value).length;
@@ -262,36 +292,57 @@ const Growth=(base=>{
     const T=I.reduce((m,i)=>m|(has(trainMask,i)&&(!has(L,i)||p[i]<50)?bits[i]:0),0);
     const z=base.act(p,L,T,0,o.nextTalk);if(!z)continue;
     const h=z.day.indexOf(Math.max(...z.day));z.h=h;z.end=base.chat(z.day,h,o.nextTalk);
-    const cost=sum(z.end)+Math.max(...z.end);
-    if(!seen.has(T)||cost<seen.get(T).cost)seen.set(T,{...z,cost});
+    const cost=sum(z.end)+Math.max(...z.end)+sum(z.end.map(x=>x*x))*.0001;
+    const prev=seen.get(T),preferred=base.leaders(o)[1]??base.leaders(o)[0];
+    if(!prev||cost<prev.cost||cost===prev.cost&&has(L,preferred)&&!has(prev.L,preferred))seen.set(T,{...z,cost});
   }
   return [...seen.values()];
  }
- function variants(o,T,free){
-  const a=[];
-  const mask=core(o)&T&free;
-  for(let flip=mask;;flip=(flip-1)&mask){
-    a.push(flip);
-    if(!flip)break;
-  }
-  return a;
+ // Saved action codes are 1=physical, 3=strategy, 2=performance.
+ // For equal pressure, only a core can face a will/perception trade-off.
+ function trainingChoices(o,i,threshold=false){
+   const p=o.sim.people[i],main=base.isCore(o,i)?0:2,other=2-main;
+   const choices=[1,3,2].map(code=>({code,row:p.t[base.trainingKind(code)]}));
+   choices.sort((a,b)=>b.row[main]-a.row[main]||b.row[other]-a.row[other]||b.row[1]-a.row[1]);
+   if(!threshold||main===2)return [choices[0].code];
+   let high=-1;
+   return choices.filter(({row})=>{if(row[2]<=high)return false;high=row[2];return true}).map(v=>v.code);
+ }
+ function trainingPlans(o,threshold){
+   const pins=o.pins||base.automatic();
+   const possible=I.map(i=>pins[i]>=0?[pins[i]&3]:trainingChoices(o,i,threshold));
+   const cache=[];
+   return T=>{
+     if(cache[T])return cache[T];
+     let arr=[[]];
+     for(const i of I){
+       const options=has(T,i)?possible[i]:[0];
+       arr=arr.flatMap(row=>options.map(code=>[...row,code]));
+     }
+     return cache[T]=arr;
+   };
  }
  function optimize(o){
-  const s=o.sim,a=rulesFor(o),g=s.goal,first=o.day%2,finalRound=Math.ceil(o.day/2)===s.rounds,personal=g.value!==null;
+  const s=o.sim,a=rulesFor(o),g=s.goal,cal=base.calendar(o),first=!cal.last;
+  const finalRound=cal.r===s.rounds&&cal.len-cal.j<=1;
+  const personal=g.value!==null&&!["cards","owned"].includes(g.type);
+  const need=!personal&&!s.shows.length?o.need:0;
   if(a.why)return null;
   const C=core(o),dayCards=s.shows.length>0;
   const opt=!a.size?[{L:0,index:-1}]:dayCards?optionsFor(o).filter(x=>!x.missing):
     Array.from({length:16},(_,L)=>({L,index:-1})).filter(x=>num[x.L]===a.size&&(x.L&a.fixed)===a.live);
   const fresh=board(s,o),cache=new Map(),tom={...withoutDay(o),k:o.nextK,s:"?",w:0,g:0,pins:base.automatic()};
+  const currentJobs=trainingPlans(o,personal||need>0),nextJobs=trainingPlans(tom,personal||need>0);
+  const leads=base.leaders(o),isFirst=i=>has(i,leads[0])?1:0;
   let best=null,score=null;
   const nextStates=p=>{
     const id=p.join("/");
     if(cache.has(id))return cache.get(id);
     const out=[];
     for(const z of future(o,p)){
-      for(const flip of personal?variants(o,z.T,15):[0]){
-        const zz={...z,flip},r=calc(tom,zz);
-        out.push({z:zz,w:r.will,per:r.per,v:r.rows.map(x=>x.delta[2])});
+      for(const train of nextJobs(z.T)){
+        const zz={...z,train},r=calc(tom,zz);
+        out.push({z:zz,w:r.will,per:r.per,v:r.rows.map(x=>x.delta[2]),units:need?portions(tom,r.rows,"delta"):0});
       }
     }
     cache.set(id,out);return out;
@@ -304,29 +355,38 @@ const Growth=(base=>{
     for(let T=15;T>=0;T--){
       if((a.fixed&T)!==a.training||I.some(i=>o.ban?.[i]&&has(T,i)))continue;
       const z=base.act(o.p,L,T,0,o.talk);if(!z)continue;
-      const variants0=personal?variants(o,T,~a.fixed):[0];
+      const candidates=[];
+      for(const anchor of hosts)for(const train of currentJobs(T)){
+        const move={...z,train,program:index,anchor};
+        const r=calc(o,move);
+        candidates.push({move,r,units:need?portions(o,r.rows,"delta"):0,eff:sum(r.rows.map(row=>sum(row.live)))});
+      }
       for(const dated of (!o.date?[-1]:o.pick>=0?[o.pick]:I))for(const h of I){
         const adjusted=dated<0?z.day:base.chat(z.day,dated,20);
         if(adjusted[h]===0&&Math.max(...adjusted)>0)continue;
         const end=base.chat(adjusted,h,o.talk),next=first?nextStates(end):[null];
-        for(const anchor of hosts)for(const flip of variants0){
-          const current={...z,h,flip,end,adjusted,dated:o.pre??dated,program:index,anchor};
-          const r=calc(o,current);
+        for(const {move,r,units,eff} of candidates){
           for(const v of next){
             const final=v?v.z.end:end,train=r.count+(v?num[v.z.T]:0),W=r.will+(v?.w||0),P=r.per+(v?.per||0);
-            const pc=personal?progress(g,fresh.map((x,i)=>val(r.rows[i].delta[2]+(v?.v[i]||0),x))):null;
+            const pc=personal?progress(g,fresh.map((x,i)=>val(r.rows[i].delta[2]+(v?.v[i]||0),x)),
+              s.sense==null?null:Math.max(0,s.sense+r.per)+(v?.per||0)):null;
             const pending=g.type==="person"&&g.grade&&!personal&&!(g.met!==null&&g.met>=g.count);
-            const total=pc?.score??0;
-            const conditions=+(pc?.done||false)+(fanTarget>0&&fanCoverage===fanTarget?1:0);
+            const total=pc?.score??Math.min(need,units+(v?.units||0));
+            const conditions=+(pc?.done||need>0&&total>=need)+(fanTarget>0&&fanCoverage===fanTarget?1:0);
             const nextCount=v?num[v.z.L]:0;
             const room=finalRound?0:Math.min(3,base.allowed(final,3));
             const ready=finalRound?0:I.filter(i=>(bits[i]&C)&&final[i]<70).length;
             const support=finalRound?0:+(Math.min(...final)<50);
-            const eff=sum(r.rows.map(row=>sum(row.live)));
-            // A pre-action date may unlock a real stream for only one target.
-            const priority=[dayCards?Number(L!==0):num[L],nextCount,conditions,fanCoverage,total,s.compact?-num[L]:0,W,
-              ready,room,support,train,pending?P:0,fans,show?.pts??0,P,eff,-sum(final),-Math.max(...final),-sum(final.map(x=>x*x)),r.will,r.count,-Math.max(...z.day)];
-            if(better(priority,score)){score=priority;best=v?[current,v.z]:[current]}
+            // Compare feasible streams and known goals before choosing among
+            // equal-cost actions. Resolve genuine ties deterministically.
+            const priority=[dayCards?Number(L!==0):num[L],conditions,fanCoverage,total,nextCount,s.compact?-num[L]:0,W,
+              ready,room,support,train,pending?P:0,fans,show?.pts??0,P,eff,-sum(final),-Math.max(...final),-sum(final.map(x=>x*x)),
+              r.will,r.count,-Math.max(...z.day),isFirst(L),+(h===leads[0])];
+            if(better(priority,score)){
+              score=priority;
+              const current={...move,h,end,adjusted,dated:o.pre??dated};
+              best=v?[current,v.z]:[current];
+            }
           }
         }
       }
@@ -344,15 +404,17 @@ const Growth=(base=>{
     return arr;
   }
   // By default recording an actual result leaves today's selected actions intact.
-  if(adjusted(o)){
-    if(!o.rerank)o=withoutDay(o);
-    else if(o.need)o={...o,need:Math.max(0,o.need-changeUnits(o))};
+  if(adjusted(o)&&!o.rerank)o=withoutDay(o);
+  let best=null;
+  const seen=new Set();
+  for(const v of starts(o)){
+    const key=v.p.join(",");
+    if(seen.has(key))continue;
+    seen.add(key);
+    const result=optimize(v);
+    if(result&&(!best||better(result[0].priority,best[0].priority)))best=result;
   }
-  if(o.date||o.sim.shows.length||o.sim.goal.value!==null||Math.ceil(o.day/2)===o.sim.rounds){
-   let best=null;for(const v of starts(o)){const result=optimize(v);if(result&&(!best||better(result[0].priority,best[0].priority)))best=result}
-   return best;
-  }
-  return base.plan(o);
+  return best;
  }
  function lock(o,arr){
   const v=base.lock(o,arr),z=arr[0];
@@ -370,32 +432,33 @@ const Growth=(base=>{
  function next(o,z,won=false){
   const a=base.forecast(o,z,won);if(!o.sim)return a;
   a.before=o.before!==false;
-  if(o.day%2&&o.need&&adjusted(o))a.need=Math.max(0,Math.round((o.need-base.gain(z,o,o)[1]-changeUnits(o,z))*1e8)/1e8);
+  const cal=base.calendar(o);
+  if(!cal.last&&o.need)a.need=Math.max(0,Math.round((o.need-portions(o,calc(o,z).rows,"delta"))*1e8)/1e8);
   const s=apply(o,z);if(s.shows.length)s.last=s.shows;
   s.shows=[];s.selected=-1;
-  if(o.day%2===0)s.goal=goalForRound(o.day/2+1);
+  if(cal.last)s.goal=goalForRound(cal.r+1);
   a.sim=s;
-  if(adjusted(o)||o.sim.shows.length||s.goal.value!==null||Math.ceil(a.day/2)===s.rounds)a.lock=null;
+  a.lock=null;
   a.k=Math.min(a.k,s.limit);
   return a;
  }
  function advance(o,z,win=false){
   if(o.directMatch){
     if(o.complete||o.forming)return o;
-    if(o.day>=o.sim.rounds*2)return {...o,complete:{win}};
+    if(o.day>=totalDays(o))return {...o,complete:{win}};
     // A competition entered from the calendar starts at the actual match-day
     // totals. Only the reported match result may change them.
     const a=base.forecast(o,{end:o.p,ban:(o.ban||[0,0,0,0]).map(v=>Math.max(0,v-1))},win);
     const s=copy(o.sim);
     if(s.shows.length)s.last=s.shows;
-    s.shows=[];s.selected=-1;s.goal=goalForRound(o.day/2+1);
+    s.shows=[];s.selected=-1;s.goal=goalForRound(base.calendar(o).r+1);
     a.sim=s;a.before=o.before!==false;
     return a;
   }
-  if(z.pending)throw Error("先选出夜聊大会实际额外减压的队员");
-  if(o.sim&&o.day>=o.sim.rounds*2)return {...o,complete:{win}};
+  if(z.pending)throw Error("先填完今晚活动的结算结果");
+  if(o.sim&&o.day>=totalDays(o))return {...o,complete:{win}};
   return next(o,z,win);
  }
- return {...base,initial,dates,currentDate,setDate,setNoStream,clearRoster,finishRoster,upgrade,examples,samples,skills,dims,rates,card,goal,exampleGoal,roundTwo,roundThree,goalForRound,tiers,estimate,thresholds,gradeHint,slots,observed,person,blank,copy,valid,totalSkills,options,rules,forecastAction,showOf,calc,progress,plan,lock,apply,forecast:next,advance,adjusted,withoutDay,blankDay,changeUnits};
+ return {...base,initial,dates,currentDate,totalDays,setLength,setDate,gain,trainingChoices,setNoStream,clearRoster,finishRoster,upgrade,examples,samples,skills,dims,rates,card,goal,exampleGoal,roundTwo,roundThree,goalForRound,tiers,estimate,thresholds,gradeHint,slots,observed,person,blank,copy,valid,totalSkills,options,rules,forecastAction,showOf,calc,progress,plan,lock,apply,forecast:next,advance,adjusted,withoutDay,blankDay,changeUnits};
 })(typeof module!=="undefined"?require("./engine.js"):Engine);
 if(typeof module!=="undefined")module.exports=Growth;

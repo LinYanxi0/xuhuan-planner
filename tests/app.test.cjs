@@ -5,6 +5,107 @@ const E=require("../web/growth.js");
 const Share=require("../web/transfer.js");
 const Programs=require("../web/catalog.js");
 
+test("辅助比较个人三种训练的真实感知，快捷、指定直播、锁定和跨设备一致",()=>{
+  const examples=[[[50,51,18],[17,45,39],[37,16,33]],[[45,45,18],[15,37,37],[30,12,30]]];
+  for(const t of examples)for(const detailed of [false,true]){
+    const o=E.initial();o.sim.people[2].t=t;o.sim.daysPerRound=3;
+    if(detailed)o.sim.shows=[E.card(1)];
+    const plan=E.plan(o),z=plan[0];
+    assert.equal(E.actions(z,o)[2]&3,3);assert.deepEqual(E.calc(o,z).rows[2].tr,t[1]);
+    assert.equal(E.actions(plan[1],o)[2]&3,3);
+    const locked=Share.decode(Share.encode(E.lock(o,plan),E),E);
+    const recovered=E.plan(locked)[0];
+    assert.deepEqual(E.calc(locked,recovered).rows[2].tr,t[1]);
+    const tomorrow=E.advance(locked,recovered);
+    assert.deepEqual(tomorrow.sim.people[2].earned,E.calc(locked,recovered).rows[2].delta);
+    assert.deepEqual(tomorrow.sim.people[2].t,t);
+    o.pins[2]=2;
+    assert.deepEqual(E.calc(o,E.plan(o)[0]).rows[2].tr,t[2]);
+  }
+});
+test("核心按意志选项目，门槛可使中间收益最优，三种项目均可推荐",()=>{
+  const o=E.initial();o.n=1;o.sim.daysPerRound=1;o.pins=[-1,0,0,0];
+  o.sim.people[0].t=[[50,51,18],[17,45,39],[37,16,33]];o.sim.people[0].v=[0,0,0];
+  const choice=()=>E.actions(E.plan(o)[0],o)[0]&3;
+  assert.equal(choice(),1);
+  o.sim.goal.value=30;assert.equal(choice(),2);
+  o.sim.goal.value=38;assert.equal(choice(),3);
+  o.sim.goal.type="total";o.sim.sense=400;o.sim.goal.value=433;
+  assert.equal(choice(),2);
+  o.sim.goal=E.goal();o.sim.people[0].t[1][0]=77;assert.equal(choice(),3);
+  o.sim.people[0].t[2][0]=81;assert.equal(choice(),2);
+  o.sim.people[1].t[0][2]=55;o.pins[1]=-1;
+  assert.equal(E.actions(E.plan(o)[0],o)[1]&3,1);
+});
+test("奇迹杯须选胜负和本人，只扣一次，失败并不触发轮末全员减压",()=>{
+  for(const win of [true,false])for(const who of E.I){
+    const o=E.initial(),l=E.lock(o,E.plan(o));
+    l.eve.actual=[95,92,90,91];l.sim.considerCup=true;l.eve.mode=2;
+    let z=E.plan(l)[0];
+    assert(z.pending);assert.deepEqual(z.end,l.eve.actual);assert.throws(()=>E.advance(l,z));
+    l.eve.cupWin=win;z=E.plan(l)[0];assert(z.pending);
+    l.eve.cupWho=who;
+    const n=Share.decode(Share.encode(l,E),E),settled=E.plan(n)[0];
+    const end=l.eve.actual.map((p,i)=>i===who?p-(win?70:50):p);
+    assert(!settled.pending);assert.deepEqual(settled.end,end);
+    const next=E.advance(n,settled);
+    assert.deepEqual(next.p,end);assert.equal(next.sim.considerCup,true);
+    const night2=E.lock(next,E.plan(next));assert.equal(night2.eve.cupWin,null);
+    assert.equal(night2.eve.cupWho,-1);assert.equal(night2.eve.mode,0);
+    night2.eve.actual=[20,80,90,95];night2.eve.mode=2;night2.eve.cupWin=win;night2.eve.cupWho=0;
+    const final=E.plan(night2)[0];assert.deepEqual(final.end,[0,80,90,95]);
+    night2.match=true;assert.deepEqual(E.advance(night2,final,true).p,[0,70,80,85]);
+    assert.deepEqual(E.advance(night2,final,false).p,final.end);
+  }
+});
+test("夜间活动默认不参与比较，勾选后保留，旧的夜聊存档仍能继续",()=>{
+  const o=E.initial(),l=E.lock(o,E.plan(o));l.eve.actual=[92,10,0,5];
+  assert.equal(l.sim.considerGroup,false);assert.equal(l.sim.considerCup,false);
+  let z=E.plan(l)[0];assert.equal(z.advice.group,null);assert.equal(z.advice.cup,null);
+  assert.equal(z.advice.bestMode,0);assert.deepEqual(z.advice.cupCases,[]);
+  l.sim.considerGroup=l.sim.considerCup=true;
+  z=E.plan(l)[0];assert(z.advice.group);assert(z.advice.cupCases[0].includes(0));
+  l.eve.cupWin=true;l.eve.cupWho=0;l.eve.mode=2;z=E.plan(l)[0];assert.equal(z.advice.bestMode,2);
+  const fresh=E.clearRoster(l,true);assert(fresh.sim.considerGroup&&fresh.sim.considerCup);
+  const old=E.copy(l);delete old.sim.daysPerRound;delete old.sim.considerGroup;delete old.sim.considerCup;
+  delete old.lock.train;delete old.eve.cupWho;delete old.eve.cupWin;old.eve.mode=1;old.eve.lucky=0;
+  assert(E.valid(old));E.upgrade(old);
+  assert.equal(old.sim.daysPerRound,2);assert(old.sim.considerGroup&&!old.sim.considerCup);
+  assert.deepEqual(E.plan(old)[0].end,[67,0,0,0]);
+});
+test("每轮养成日可改，跳转和比赛日都使用同一日历，禁训按自然日消耗",()=>{
+  for(const len of [1,2,3,4,7,99]){
+    let o=E.setLength(E.initial(),len);assert(E.valid(o));
+    const days=E.dates(5,len);assert.equal(days.length,5*(len+1));
+    for(const d of days){
+      const at=E.setDate(o,d.calendar,true);
+      assert(E.valid(at));assert.equal(E.currentDate(at),d.calendar);
+      assert.equal(!!at.directMatch,d.calendar%(len+1)===0);
+      assert.equal(at.day,d.calendar-Math.floor(d.calendar/(len+1)));
+      assert.equal(E.calendar(at).r,d.r);assert.deepEqual(at.sim.goal,E.goalForRound(d.r));
+    }
+    const match=E.setDate(o,len+1);assert.deepEqual(E.advance(match,null,false).day,len+1);
+    assert.equal(E.currentDate(E.advance(match,null,false)),len+2);
+    assert.equal(E.clearRoster(o,true).sim.daysPerRound,len);
+    if(len>7)continue;
+    o.sim.rounds=2;
+    for(let d=1;d<=len*2;d++){
+      const plan=E.plan(o);assert.equal(plan.length,d%len===0?1:2);
+      const night=E.lock(o,plan);night.eve.actual[0]=100;
+      const z=E.plan(night)[0];assert.equal(z.ban[0],d%len===0?1:2);
+      if(d%len===0)night.match=true;
+      assert(E.valid(night));o=E.advance(night,z,true);assert(E.valid(o));
+      assert.equal(!!o.complete,d===len*2);
+      if(d===len)assert.equal(o.sim.goal.type,"cards");
+    }
+  }
+  const current=E.setDate(E.initial(),5);current.p=[7,12,40,88];current.sim.fans=333;
+  const resized=E.setLength(current,3);
+  assert.equal(E.currentDate(resized),6);assert.deepEqual(resized.p,current.p);assert.equal(resized.sim.fans,333);
+  for(const bad of [0,1.1,100])assert.equal(E.setLength(current,bad),current);
+  assert.equal(E.currentDate(E.setLength(E.setDate(E.initial(),6),3)),8);
+});
+
 test("雫るる与旧名 Lulu 共用队员位置和数值，其他自定义姓名保持原样",()=>{
   const o=E.initial();o.team[2]="Lulu";o.p[2]=54;o.cores=[2,0];o.sim.people[2].t[1]=[25,52,19];
   assert(E.roster.includes("雫るる")&&!E.roster.includes("Lulu"));
@@ -238,7 +339,7 @@ test("今日不开播不沿用参播预排，不丢候选和手动训练，次�
     const decoded=Share.decode(Share.encode(off,E),E);
     const plans=E.plan(decoded);assert.equal(plans[0].L,0);assert.equal(plans[0].T&13,9);
     assert(E.plan(E.setNoStream(decoded,false))[0].L);assert.deepEqual(off.sim.shows,o.sim.shows);
-    const night=E.lock(decoded,plans);night.eve.actual=[45,12,3,22];night.eve.mode=1;night.eve.lucky=0;
+    const night=E.lock(decoded,plans);night.eve.actual=[45,12,3,22];night.sim.considerGroup=true;night.eve.mode=1;night.eve.lucky=0;
     const shifted=E.advance(night,E.plan(night)[0]);
     assert.deepEqual(shifted.p,[20,2,0,12]);assert(!shifted.noStream);assert(E.plan(shifted)[0].L);
     assert.equal(E.plan(E.setNoStream(shifted,true))[0].L,0);
@@ -259,7 +360,7 @@ test("手动指定、额外属性、位置和主持人随角色移动",()=>{
 test("事件实压、夜聊大会与次日属性结算",()=>{
   const o=E.initial();o.sim.people[0].v=[100,120,130];
   o.daily=E.blankDay();o.daily[0]=[5,-5,12];
-  const l=E.lock(o,E.plan(o));l.eve.actual=[75,42,37,5];l.eve.mode=1;
+  const l=E.lock(o,E.plan(o));l.eve.actual=[75,42,37,5];l.sim.considerGroup=true;l.eve.mode=1;
   assert.throws(()=>E.advance(l,E.plan(l)[0]));
   l.eve.lucky=1;
   const next=E.advance(l,E.plan(l)[0]);

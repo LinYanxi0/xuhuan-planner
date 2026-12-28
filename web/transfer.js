@@ -17,10 +17,10 @@ const Transfer=(()=>{
    result.notes=["","","",""];
    if(result.team)result.team=E.team(o);
    if(!custom&&result.team)result.team=result.team.map((v,i)=>!v||E.roster.includes(v)||v==="塔菲"?v:"队员 "+(i+1));
-   for(const key of ["lock","preview"])if(o[key])result[key]=pick(o[key],"L T h flip");
-   if(o.eve)result.eve=pick(o.eve,"actual mode target lucky date pick");
-   if(o.sim){
-     const s=o.sim,sim=pick(s,"rounds limit fans pts chips fanAdd ptAdd purchases owned sense slots capacity selected compact boardSeen");
+   for(const key of ["lock","preview"])if(o[key])result[key]=pick(o[key],"L T h flip train");
+   if(o.eve)result.eve=pick(o.eve,"actual mode target lucky cupWin cupWho date pick");
+   if(o.sim){  // Include schedule and activity preferences with the game data.
+     const s=o.sim,sim=pick(s,"rounds daysPerRound considerGroup considerCup limit fans pts chips fanAdd ptAdd purchases owned sense slots capacity selected compact boardSeen");
      sim.people=s.people.map(p=>pick(p,"star skill v t earned"));
      sim.goal=pick(s.goal,"fans chips type value count grade met cards");
      if(!custom&&!/^(?:[A-FS]{1,3}[+−-]?)?$/i.test(sim.goal.grade))sim.goal.grade="";
