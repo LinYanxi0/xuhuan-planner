@@ -41,6 +41,9 @@
         <div class="timeline" id="timeline"></div>
         <div class="helper" id="roundHint">每轮养成结束后，加 1 个比赛日。</div>
         <button type="button" class="calendarLink" id="midStart">从中途接入 · 按关卡天数选择</button>
+        <div class="row rangeLabel"><span id="rangeTitle">预排范围</span><button id="viewPlan" class="textbtn" type="button">查看预排</button></div>
+        <div class="seg full" id="planRange" role="group" aria-labelledby="rangeTitle"></div>
+        <div class="helper" id="rangeInfo" aria-live="polite"></div>
         <hr>
         <div class="row field"><span>核心阵容</span><div class="seg" id="n" role="group" aria-label="核心阵容"></div></div>
         <div id="leaders" class="leaderFields">
@@ -68,9 +71,9 @@
         <div class="helper">快捷估算用训练份数。如有具体要求和数值，请选「填写点数」。</div>
         </div>
         <details id="forecastSettings"><summary id="estimate"></summary>
-          <div class="fieldlabel">下一养成日最高可开</div>
+          <div class="fieldlabel" id="nextKTitle">下一养成日最高可开</div>
           <div class="seg full" id="nextK" role="group" aria-label="明日预计最高可开"></div>
-          <div class="row field"><label for="nextTalkValue">明晚情绪管理</label><div id="nextTalk" class="step relief"><button type="button" data-inc="-1" aria-label="明晚减压值减一">−</button><input id="nextTalkValue" type="number" min="0" max="100" step="1" inputmode="numeric" required><button type="button" data-inc="1" aria-label="明晚减压值加一">＋</button></div></div>
+          <div class="row field"><label id="nextTalkTitle" for="nextTalkValue">明晚情绪管理</label><div id="nextTalk" class="step relief"><button type="button" data-inc="-1" aria-label="明晚减压值减一">−</button><input id="nextTalkValue" type="number" min="0" max="100" step="1" inputmode="numeric" required><button type="button" data-inc="1" aria-label="明晚减压值加一">＋</button></div></div>
         </details>
       </section>
       <section class="panel control settings" id="contest"><div class="row"><h2 data-icon="spark">本轮条件</h2><button class="textbtn" id="editGoals">编辑</button></div><div id="goalInfo"></div></section>
@@ -142,7 +145,7 @@
         <div class="row submitarea"><div id="actiontext"></div><div id="buttons" class="row"></div></div>
       </section>
       <section id="todayNumbers" class="panel" hidden></section>
-      <section class="panel forecast" id="preview"></section>
+      <section class="panel forecast" id="preview" tabindex="-1"></section>
       <details class="panel explainer"><summary>排班依据与压力规则</summary>
         <p>在「今日属性变化」里可按人修正三项数值。修正只保存今天与自动估算的差额，换行动时会把差额加入新估算，进入下一天后清空。负数表示减少，已知晨间属性时结算最低为 0。修改不会改变日常训练参数或直播模板。</p>
         <p>核心可以在任意位置。直接选名字切换核心，或在「队员设置」中移动整行，已导入的属性、压力与手动安排会跟随本人。手动指定的动作优先于自动推荐。</p>
@@ -154,7 +157,9 @@
         <p>先排除会爆压、禁训或违反手动安排的方案。训练按每名队员录入的九个数比较。辅助取感知增量最高的一项，核心优先意志。有感知数值门槛时，会比较核心改练其他项目能否达标。逻辑作为同收益时的参考。</p>
         <p>快捷模式按直播规模和训练比例估算，感知缺口的 1 份以该队员一次训练最多能增加的感知为准。填写具体直播后，按唱歌、跳舞、游戏、杂谈逐项相加，校验人数上限与指定主持人。所有参播者获得参与者加成，主持人再拿额外加成。</p>
         <p>优先安排可行的直播。无人可参播或没有满足要求的场次时，照常安排训练和休息。游戏事件导致无法开播时，可勾选「今日不开播」。已指定的直播会取消，组合行动保留训练，只直播的队员恢复自动。下一养成日重新判断。</p>
-        <p>在可开播的方案中，先比较已知的粉丝和感知目标，再比较次日开播机会、参播人数偏好、核心意志、后续训练余力和其他收益。芯盒星数和心得卡由你核对。每次比较今天和本轮下一养成日，明日直播奖励未知时不预加，每天按新数据重排。</p>
+        <p>在可开播的方案中，比较已知的粉丝和感知目标、后续开播机会、参播人数偏好、核心意志与训练收益。芯盒星数和心得卡由你核对。</p>
+        <p>「今明两天」最多比较今天和明天。「本轮剩余」从今天推算到本轮最后一个养成日，比较多种参播、训练、休息和减压组合，让后续天数影响今天的安排。长赛程只保留部分候选方案，不能保证数学上的全局最优。</p>
+        <p>未来按预估档位和情绪管理减压值排班，不预加未知直播收益，也不假设触发约会、夜聊大会或奇迹杯。手动安排只在今天生效。夜晚填写实压和活动后，预排会跟着更新。预排不结算，也不跨越比赛日。</p>
         <p>白天开始时可导入四人整队图，识别名称、意志、逻辑、感知和四项直播专长。整队图没有压力，首次导入默认 0，之后按姓名保留晨压。个人详情图仍读取图中的压力。</p>
         <p>各项训练的初始增量来自截图，仅用于估算。等级参考来自数字与圆环进度。只有在比赛条件中填入门槛或采用推算值后，才会按它排班。角色星级与芯盒星数、购买次数与持有张数分别记录。</p>
       </details>

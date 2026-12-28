@@ -5,6 +5,117 @@ const E=require("../web/growth.js");
 const Share=require("../web/transfer.js");
 const Programs=require("../web/catalog.js");
 
+test("整轮模式会把第三天能取得的感知计入今天的训练取舍",()=>{
+  const o=E.setLength(E.initial(),3);o.n=1;o.sim.rounds=1;
+  o.sim.goal={...E.goal(),type:"total",value:300};
+  o.sim.people.forEach(p=>p.v=[0,0,0]);
+  const short=E.plan(o);assert.equal(E.actions(short[0],o)[0]&3,2);
+  o.sim.fullRound=true;
+  const full=E.plan(o);assert.equal(E.actions(full[0],o)[0]&3,1);
+  assert(E.projection(o,full).per>=300);
+  assert.deepEqual(o.sim.people[0].v,[0,0,0]);
+});
+
+test("整轮夜间按实压重选情绪管理，手选人选与白天动作保持不变",()=>{
+  const day=E.setLength(E.initial(),4),night=E.lock(day,E.plan(day));
+  night.eve.actual=[60,60,90,70];
+  const local=E.plan(night)[0];night.sim.fullRound=true;
+  const full=E.plan(night);assert.equal(full.length,4);
+  assert.notEqual(full[0].h,local.h);assert.equal(full[0].advice.normal.h,full[0].h);
+  assert.deepEqual(E.actions(full[0],night),E.actions(local,night));
+  night.eve.target=3;
+  const manual=E.plan(night);assert.equal(manual[0].h,3);
+  assert.deepEqual(E.projection(night,manual).rows[1].pre,[60,60,90,14]);
+  assert.deepEqual(E.advance(night,manual[0]).p,[60,60,90,14]);
+});
+
+test("整轮预排会改变今天的分工，能为第三天保留一次核心训练",()=>{
+  const original=E.setLength(E.initial(),3);
+  original.p=[20,55,70,65];original.sim.rounds=1;
+  const full=E.copy(original);full.sim.fullRound=true;
+  const before=E.copy(full),short=E.plan(original),all=E.plan(full);
+  assert.equal(short.length,2);assert.equal(all.length,3);
+  assert.notEqual(all[0].T,short[0].T);
+  assert.deepEqual(full,before);
+  function play(o){
+    let will=0;
+    for(let day=1;day<=3;day++){
+      const plans=E.plan(o),l=E.lock(o,plans),z=E.plan(l)[0];
+      assert(z.L);assert(E.valid(l));
+      will+=E.calc(l,z).will;
+      if(day===3)l.match=true;
+      o=E.advance(l,z,false);
+    }
+    return will;
+  }
+  assert.equal(play(original),330);
+  assert.equal(play(full),396);
+  assert.equal(E.projection(full,all).will,396);
+});
+test("本轮剩余预排逐日接续压力和禁训，不跨比赛，不把今天的直播、约会或修正复制到未来",()=>{
+  const o=E.setLength(E.initial(),5);
+  o.sim.fullRound=true;o.day=7;o.p=[60,85,70,40];o.ban=[0,2,0,0];
+  o.sim.shows=[{...E.card(1),host:0,common:[100,20,10]}];
+  o.date=true;o.before=true;o.pick=0;o.pins=[5,0,0,1];o.nextK=2;o.nextTalk=47;
+  o.daily=E.blankDay();o.daily[0][0]=10;
+  const snapshot=E.copy(o),plan=E.plan(o),summary=E.projection(o,plan);
+  assert.deepEqual(o,snapshot);assert.equal(plan.length,4);
+  assert.deepEqual(summary.rows.map(r=>r.calendar),[8,9,10,11]);assert.equal(summary.matchDay,12);
+  assert.deepEqual(summary.rows[0].jobs,o.pins);assert.equal(plan[0].day[0],90);
+  assert.equal(summary.rows[0].gain.rows[0].delta[0],176);
+  assert.equal(summary.rows[0].gain.fans,6916);
+  assert(!(plan[1].T&2));assert.equal(E.num[plan[1].L],2);
+  for(let d=1;d<plan.length;d++){
+    const z=plan[d],row=summary.rows[d];
+    assert.deepEqual(row.pre,plan[d-1].end);
+    assert.deepEqual(z.day,row.jobs.map((code,i)=>E.pressure(row.pre[i],code)));
+    assert(Math.max(...z.day)<100);assert.deepEqual(z.end,E.chat(z.day,z.h,47));
+    assert(!row.gain.rows.some(v=>v.live.some(Boolean)||v.offset.some(Boolean)));
+    assert(!row.gain.fans&&!row.gain.pts);
+  }
+  const locked=E.lock(o,plan);locked.eve.actual=[100,81,75,64];
+  locked.sim.considerCup=true;locked.eve.mode=2;locked.eve.cupWin=true;locked.eve.cupWho=1;
+  const recovered=Share.decode(Share.encode(locked,E),E),night=E.plan(recovered);
+  assert.equal(night.length,4);assert.deepEqual(night[0].end,[100,11,75,64]);
+  assert.equal(night[1].day[0],70);assert(!(night[2].T&1));
+  const next=E.advance(recovered,night[0]);assert.equal(next.day,8);
+  assert(next.sim.fullRound);assert.deepEqual(next.p,night[0].end);
+  assert.equal(next.sim.fanAdd,6916);assert.equal(next.sim.people[0].earned[0],176);
+  assert(!next.noStream&&!next.date&&!next.daily);assert.deepEqual(next.pins,E.automatic());
+  assert.equal(E.plan(next).length,3);
+});
+test("预排范围兼容旧进度并随轮长缩放，最后一天只排一次，长轮次保留全部日期",()=>{
+  const o=E.setLength(E.initial(),6);
+  delete o.sim.fullRound;
+  assert(E.valid(o));assert.equal(E.plan(o).length,2);E.upgrade(o);assert.equal(o.sim.fullRound,false);
+  o.sim.fullRound=true;assert(E.clearRoster(o,true).sim.fullRound);
+  assert.equal(E.plan(E.setDate(o,4)).length,3);
+  assert.equal(E.plan(E.setDate(o,6)).length,1);
+  const match=E.setDate(o,7);assert.equal(E.horizon(match),0);assert.equal(E.plan(match),null);
+  const next=E.advance(match,null,true);assert.equal(E.plan(next).length,6);
+  assert.equal(E.projection(next,E.plan(next)).matchDay,14);
+  const one=E.setLength(o,1);assert.equal(E.plan(one).length,1);
+  const long=E.setLength(o,99);long.noStream=true;long.nextTalk=0;
+  const plan=E.plan(long);assert.equal(plan.length,99);assert.equal(plan[0].L,0);
+  assert(plan[1].L);assert(plan.every(d=>Math.max(...d.day)<100));
+  assert.equal(E.projection(long,plan).matchDay,100);
+  const copy=Share.decode(Share.encode(long,E),E);
+  assert(copy.sim.fullRound);copy.sim.fullRound="yes";assert(!E.valid(copy));
+});
+test("本轮模式沿用实测训练增量，今日手动动作和随机结果不预先结算",()=>{
+  const o=E.setLength(E.initial(),4);o.sim.fullRound=true;
+  o.sim.people[2].t=[[45,45,18],[15,37,37],[30,12,30]];
+  o.sim.people.forEach(p=>p.v=[0,0,0]);o.sim.goal={...E.goal(),type:"total",value:300};
+  const plans=E.plan(o),r=E.projection(o,plans);assert(r.per>=300);
+  for(const row of r.rows)if(row.z.T&4)assert.equal(row.jobs[2]&3,3);
+  const l=E.lock(o,plans);l.sim.considerGroup=true;l.eve.mode=1;l.eve.actual=[65,62,50,73];
+  const pending=E.plan(l);assert.equal(pending.length,4);assert(pending[0].pending);
+  assert.deepEqual(pending[0].end,[55,52,40,63]);assert.throws(()=>E.advance(l,pending[0]));
+  l.eve.lucky=1;const settled=E.plan(l);assert.deepEqual(settled[0].end,[55,37,40,63]);
+  assert.deepEqual(E.projection(l,settled).rows[1].pre,settled[0].end);
+  assert.deepEqual(l.sim.people[2].v,[0,0,0]);
+});
+
 test("辅助比较个人三种训练的真实感知，快捷、指定直播、锁定和跨设备一致",()=>{
   const examples=[[[50,51,18],[17,45,39],[37,16,33]],[[45,45,18],[15,37,37],[30,12,30]]];
   for(const t of examples)for(const detailed of [false,true]){

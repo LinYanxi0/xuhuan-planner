@@ -71,7 +71,7 @@ const Engine=(()=>{
   }
   function actions(z,n,pins){
     return I.map(i=>{
-      if(pins&&pins[i]>=0)return pins[i];
+      if(!z.projected&&pins&&pins[i]>=0)return pins[i];
       const b=bits[i];
       const train=z.train?.[i]??((core(n)&b)&&!(z.flip&b)?1:2);
       return (z.L&b?4:0)+(z.T&b?train:0);
@@ -175,7 +175,7 @@ const Engine=(()=>{
       }
     }
   }
-  function plan(o){
+  function plan(o,nightTarget){
     const {n,p,k,s,talk:t,nextTalk:u,nextK:k2,need}=o,first=!calendar(o).last, nf={k:k2,s:"?",g:0,w:0,cores:o.cores,ban:o.ban?.map(v=>Math.max(0,v-1))};
     const constraints=rules(o);
     if(constraints.why)return null;
@@ -184,7 +184,7 @@ const Engine=(()=>{
       if(m){
         const z=act(p,m.L,m.T,m.h,t,m.flip);
         if(z&&m.train)z.train=m.train.slice();
-        if(z&&!(z.T&banned(o.ban)))return [o.phase===1?resolveNight(o,z):z];
+        if(z&&!(z.T&banned(o.ban)))return [o.phase===1?resolveNight(o,z,nightTarget):z];
       }
     }
     if(first&&constraints.size&&k===1&&k2===1&&!banned(o.ban)){
@@ -237,7 +237,7 @@ const Engine=(()=>{
     const gap=calendar(o).last?2:1;
     return I.map(i=>actual[i]>=100?3-gap:Math.max(0,(o.ban?.[i]||0)-gap));
   }
-  function resolveNight(o,z){
+  function resolveNight(o,z,nightTarget){
     const adjusted=I.includes(o.dated)&&!o.before?chat(z.day,o.dated,20):z.day;
     const e=evening(o),actual=e.actual,ban=nextBan(o,actual),unchanged=equal(actual,adjusted)&&o.talk===o.lockedTalk&&!e.date;
     const rank=(end,h)=>{
@@ -257,7 +257,7 @@ const Engine=(()=>{
       return result;
     }
     const rec=best(0,-1,e.pick);
-    const normal=unchanged?best(0,o.lock.h):rec;
+    const normal=I.includes(nightTarget)?best(0,nightTarget,e.pick):unchanged?best(0,o.lock.h):rec;
     // Old saves in the middle of a group activity predate the two switches.
     const group=(o.sim?.considerGroup??(e.mode===1))?best(1,-1,e.pick,e.mode===1?e.lucky:-1):null;
     const cup=o.sim?.considerCup&&cupKnown(e)?best(2,e.cupWho,e.pick):null;

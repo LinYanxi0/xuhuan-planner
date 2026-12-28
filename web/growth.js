@@ -39,7 +39,7 @@ const Growth=(base=>{
   const ix=examples.indexOf(name==="塔菲"?"永雏塔菲":name==="东爱璃Lovely"?"东爱璃":name);
   return {star:null,skill:ix<0?[null,null,null,null]:samples[ix].slice(),v:nil(),t:rates(),earned:zeros()};
  };
- const blank=names=>({rounds:5,daysPerRound:2,considerGroup:false,considerCup:false,limit:3,people:names.map(person),fans:null,pts:null,chips:null,fanAdd:0,ptAdd:0,
+ const blank=names=>({rounds:5,daysPerRound:2,fullRound:false,considerGroup:false,considerCup:false,limit:3,people:names.map(person),fans:null,pts:null,chips:null,fanAdd:0,ptAdd:0,
    goal:goal(),purchases:0,owned:null,sense:null,slots:null,capacity:36,shows:[],last:[],selected:-1,compact:false,boardSeen:false});
  function initial(){
   const o=base.initial();o.cores=[0,1];o.team=examples.slice();o.sim=blank(o.team);o.date=false;o.pick=-1;o.before=true;return o;
@@ -54,6 +54,11 @@ const Growth=(base=>{
  }
  const currentDate=o=>base.calendar(o).day+Number(!!(o.match||o.directMatch));
  const totalDays=o=>o.sim.rounds*base.span(o);
+ function horizon(o){
+   if(o.match||o.directMatch||o.complete||o.forming)return 0;
+   const {len,j}=base.calendar(o),remaining=len-j+1;
+   return o.sim?.fullRound?remaining:Math.min(2,remaining);
+ }
  function setLength(o,len){
    if(!Number.isInteger(len)||len<1||len>99||len===base.span(o)||o.complete)return o;
    const {r,j}=base.calendar(o);
@@ -87,7 +92,7 @@ const Growth=(base=>{
    fresh.team=["","","",""];
    fresh.talk=o.talk;fresh.nextTalk=fromStart?o.talk:o.nextTalk;
    fresh.before=o.before!==false;
-   for(const k of ["rounds","daysPerRound","considerGroup","considerCup","limit","compact"])s[k]=prior[k];
+   for(const k of ["rounds","daysPerRound","fullRound","considerGroup","considerCup","limit","compact"])s[k]=prior[k];
    s.boardSeen=!!prior.boardSeen;
    if(!fromStart){
      for(const k of ["day","k","s","w","g","nextK"])fresh[k]=o[k];
@@ -106,6 +111,7 @@ const Growth=(base=>{
   if(o.before===undefined)o.before=!o.phase;
   const s=o.sim;
   s.daysPerRound??=2;
+  s.fullRound??=false;
   s.considerGroup??=o.eve?.mode===1;
   s.considerCup??=false;
   if(s.purchases===undefined)s.purchases=null;
@@ -134,7 +140,7 @@ const Growth=(base=>{
   const g=s?.goal;
   return !!g&&(s.boardSeen===undefined||typeof s.boardSeen==="boolean")&&range(s.rounds,1,5)&&range(s.limit,1,4)&&typeof s.compact==="boolean"&&
     (s.daysPerRound===undefined||range(s.daysPerRound,1,99))&&
-    [s.considerGroup,s.considerCup].every(v=>v===undefined||typeof v==="boolean")&&
+    [s.fullRound,s.considerGroup,s.considerCup].every(v=>v===undefined||typeof v==="boolean")&&
     vec(s.people,4,p=>p&&(p.star===null||range(p.star,1,5))&&vec(p.skill,4,x=>x===null||range(x,0,9999))&&vec(p.v,3,may)&&vec(p.earned,3,signed)&&vec(p.t,3,r=>vec(r,3)))&&
     [s.fans,s.pts,s.chips,g.fans,g.chips,g.value].every(may)&&numeric(s.fanAdd)&&numeric(s.ptAdd)&&
     range(g.count,1,4)&&["person","total","mean","cards","owned"].includes(g.type)&&str(g.grade,16)&&(g.met===null||range(g.met,0,4))&&
@@ -228,6 +234,7 @@ const Growth=(base=>{
  }
  function showOf(o,z){return z?.L?o.sim?.shows?.[z.program]||null:null}
  function calc(o,z){
+  if(z.projected)o=futureInputs(o);
   const s=o.sim,q=showOf(o,z),jobs=base.actions(z,o,o.pins);
   const rows=I.map(i=>{
     const p=s.people[i],t=jobs[i]&3;
@@ -322,7 +329,9 @@ const Growth=(base=>{
      return cache[T]=arr;
    };
  }
- function optimize(o){
+ // The two modes share the exact same first-day candidates, including
+ // restrictions, dates before/after actions and every legal broadcast host.
+ function optimize(o,collect){
   const s=o.sim,a=rulesFor(o),g=s.goal,cal=base.calendar(o),first=!cal.last;
   const finalRound=cal.r===s.rounds&&cal.len-cal.j<=1;
   const personal=g.value!==null&&!["cards","owned"].includes(g.type);
@@ -364,8 +373,12 @@ const Growth=(base=>{
       for(const dated of (!o.date?[-1]:o.pick>=0?[o.pick]:I))for(const h of I){
         const adjusted=dated<0?z.day:base.chat(z.day,dated,20);
         if(adjusted[h]===0&&Math.max(...adjusted)>0)continue;
-        const end=base.chat(adjusted,h,o.talk),next=first?nextStates(end):[null];
+        const end=base.chat(adjusted,h,o.talk),next=first&&!collect?nextStates(end):[null];
         for(const {move,r,units,eff} of candidates){
+          if(collect){
+            collect({...move,h,end,adjusted,dated:o.pre??dated},r,units,eff);
+            continue;
+          }
           for(const v of next){
             const final=v?v.z.end:end,train=r.count+(v?num[v.z.T]:0),W=r.will+(v?.w||0),P=r.per+(v?.per||0);
             const pc=personal?progress(g,fresh.map((x,i)=>val(r.rows[i].delta[2]+(v?.v[i]||0),x)),
@@ -395,26 +408,185 @@ const Growth=(base=>{
   if(best)best[0].priority=score;
   return best;
  }
+ // Keep a bounded set of whole paths. Two paths with identical pressure
+ // can differ in their progress towards a perception goal. Preserve both
+ // goal-focused and will-focused candidates instead of picking a day in isolation.
+ function roundPlan(o,days,locked=null){
+   const s=o.sim,g=s.goal,cal=base.calendar(o),lastRound=cal.r===s.rounds;
+   const numeric=g.value!==null&&!["cards","owned"].includes(g.type);
+   const need=!numeric&&!s.shows.length?o.need:0;
+   const fanGoal=s.fans!==null&&g.fans!==null?Math.max(0,g.fans-s.fans):0;
+   const startSense=board(s,o),leads=base.leaders(o),coreMask=core(o);
+   // A corrected pressure of 100 starts a new two-day ban. locked.ban
+   // already describes tomorrow; convert it to offsets from today.
+   const ban=locked?locked.ban.map(x=>x+1):o.ban;
+   const futureState=futureInputs(o),jobs=trainingPlans(futureState,numeric||need>0);
+   // Future cards and events are unknown. Training gains depend only on the
+   // training mask and chosen projects. Precompute those once for all days.
+   const patterns=Array.from({length:16},(_,T)=>jobs(T).map(train=>{
+     const gain=calc(futureState,{L:0,T,train});
+     return {train,gain,units:need?portions(o,gain.rows,"delta"):0};
+   }));
+   const cap=days<=4?96:days<=8?48:days<=20?28:14;
+   const byPressure=new Map(),byReserve=new Map();
+   const compare=(a,b)=>better(a.rank,b.rank)?-1:better(b.rank,a.rank)?1:0;
+   const potential=(a,b)=>better(a.reserve,b.reserve)?-1:better(b.reserve,a.reserve)?1:0;
+   const peakWill=leads.map(i=>bestValue(s.people[i],0));
+   let winner=null;
+   function offer(prev,z,gain,units,eff,depth){
+     const root=prev?.root||z,card=showOf(o,root),fans=card?.fans??0;
+     const will=(prev?.will||0)+gain.will,per=(prev?.per||0)+gain.per;
+     const trainings=(prev?.trainings||0)+num[z.T];
+     const liveDays=(prev?.liveDays||0)+Number(!!z.L),slots=(prev?.slots||0)+(prev?num[z.L]:0);
+     const portionsDone=(prev?.portionsDone||0)+units;
+     const sense=numeric?(prev?.sense||startSense).map((x,i)=>val(gain.rows[i].delta[2],x)):null;
+     const sumSense=s.sense==null?null:Math.max(0,(prev?.sumSense??s.sense)+gain.per);
+     const pc=numeric?progress(g,sense,sumSense):null;
+     const coverage=pc?.score??Math.min(need,portionsDone),fanCoverage=Math.min(fanGoal,fans);
+     const met=Number(!!pc?.done||need>0&&coverage>=need)+Number(fanGoal>0&&fanCoverage===fanGoal);
+     const p=z.end,remaining=days-depth,carry=remaining||!lastRound;
+     let canTrain=0,ready=0,room=0,load=0,square=0;
+     for(const i of I){
+       load+=p[i];square+=p[i]*p[i];
+       if(p[i]<80)room++;
+       if(p[i]<70&&(ban?.[i]||0)<=depth){canTrain++;if(has(coreMask,i))ready++}
+     }
+     const liveNow=s.shows.length?Number(!!root.L):num[root.L];
+     const primary=[liveNow,met,fanCoverage,coverage,liveDays,slots,s.compact?-num[root.L]:0,will,
+       carry?ready:0,carry?Math.min(3,room):0,carry?Number(Math.min(...p)<50):0,trainings,
+       g.type==="person"&&g.grade&&!numeric&&!(g.met!==null&&g.met>=g.count)?per:0,
+       fans,card?.pts??0,per,prev?.eff??eff,-load,-Math.max(...p),-square,
+       prev?.firstWill??gain.will,num[root.T],-Math.max(...root.day),Number(has(root.L,leads[0])),Number(root.h===leads[0])];
+     if(!remaining&&winner&&!better(primary,winner.rank))return;
+     const path={prev,z,root,will,per,trainings,liveDays,slots,portionsDone,sense,sumSense,
+       eff:prev?.eff??eff,firstWill:prev?.firstWill??gain.will,rank:primary};
+     if(!remaining){winner=path;return}
+     const key=((p[0]*101+p[1])*101+p[2])*101+p[3];
+     const best=byPressure.get(key);
+     if(!best||better(primary,best.rank))byPressure.set(key,path);
+     // Do not prune all options that trade an early training for later capacity.
+     let nextWill=will;
+     for(let j=0;j<leads.length;j++){
+       const i=leads[j];
+       if(p[i]<70&&(ban?.[i]||0)<=depth)nextWill+=peakWill[j];
+     }
+     path.reserve=[liveNow,fanCoverage,liveDays+Number(!!room),slots+Math.min(room,futureState.k),
+       s.compact?-num[root.L]:0,nextWill,trainings+canTrain,will,coverage,-load,-square];
+     const alt=byReserve.get(key);
+     if(!alt||better(path.reserve,alt.reserve))byReserve.set(key,path);
+   }
+   function prune(){
+     const leaders=[...byPressure.values()].sort(compare);
+     const keep=new Set(leaders.slice(0,Math.ceil(cap*.6)));
+     for(const path of [...byReserve.values()].sort(potential)){
+       if(keep.size>=cap)break;
+       keep.add(path);
+     }
+     for(const path of leaders){
+       if(keep.size>=cap)break;
+       keep.add(path);
+     }
+     byPressure.clear();byReserve.clear();
+     return keep;
+   }
+   if(locked){
+     // Daytime has already happened. Only branch on an automatic management
+     // target. A manually selected activity and its reported outcome are final.
+     const r=calc(o,locked),units=need?portions(o,r.rows,"delta"):0;
+     const automatic=o.eve?.mode===0&&o.eve.target<0&&!o.eve.date;
+     const targets=automatic?[locked.h,...I.filter(i=>i!==locked.h)]:[locked.h];
+     for(const h of targets){
+       if(automatic&&!locked.actual[h]&&locked.actual.some(Boolean))continue;
+       const alt=h===locked.h?locked:{...base.plan(applied(o),h)[0],program:locked.program,anchor:locked.anchor,dated:locked.dated};
+       offer(null,alt,r,units,0,1);
+     }
+   }else{
+     for(const v of uniqueStarts(o))optimize(v,(z,gain,units,eff)=>offer(null,z,gain,units,eff,1));
+   }
+   for(let offset=1;offset<days;offset++){
+     const beam=prune();
+     if(!beam.size)return null;
+     for(const path of beam){
+       const p=path.z.end,limit=base.allowed(p,futureState.k);
+       for(let L=0;L<16;L++){
+         if(num[L]!==limit||I.some(i=>has(L,i)&&p[i]>=80))continue;
+         const safe=I.reduce((mask,i)=>mask|((ban?.[i]||0)<=offset&&p[i]<(has(L,i)?50:70)?bits[i]:0),0);
+         // Every subset is legal. Rest may be preferable even for a safe trainee.
+         for(let T=safe;;T=(T-1)&safe){
+           const move=base.act(p,L,T,0,o.nextTalk);
+           if(move){
+             const max=Math.max(...move.day);
+             for(const h of I){
+               if(!move.day[h]&&max)continue;
+               const end=base.chat(move.day,h,o.nextTalk);
+               for(const {train,gain,units} of patterns[T]){
+                 offer(path,{L,T,h,train,day:move.day,end,flip:0,projected:true,program:-1,anchor:-1,dated:-1},gain,units,0,offset+1);
+               }
+               if(!o.nextTalk||!max)break;
+             }
+           }
+           if(!T)break;
+         }
+       }
+     }
+   }
+   if(!winner)return null;
+   const result=[];
+   for(let path=winner;path;path=path.prev)result.push(path.z);
+   return result.reverse();
+ }
+
+ // Summaries are derived from the chosen path, never committed as game progress.
+ function projection(o,plans){
+   if(!plans?.length||!horizon(o))return null;
+   const cal=base.calendar(o),s=o.sim;
+   let count=0,streams=0,will=0,per=0,units=0,peak=0;
+   const rows=plans.slice(0,horizon(o)).map((z,i)=>{
+     const gain=calc(o,z),pre=i?plans[i-1].end:o.p;
+     const actual=z.actual||z.adjusted||z.day;
+     const high=Math.max(...(z.actual||z.day));
+     count+=gain.count;streams+=Number(!!z.L);will+=gain.will;per+=gain.per;
+     peak=Math.max(peak,high);units+=portions(o,gain.rows,"delta");
+     return {z,day:o.day+i,calendar:cal.day+i,pre,actual,high,gain,jobs:base.actions(z,o,i?null:o.pins)};
+   });
+   return {rows,count,streams,will,per,peak,units,matchDay:cal.r*(cal.len+1)};
+ }
+ function futureInputs(o){
+   return {...withoutDay(o),k:Math.min(o.nextK,o.sim.limit),s:"?",w:0,g:0,pins:base.automatic()};
+ }
+ function uniqueStarts(o){
+   const list=new Map();
+   for(const v of starts(o)){
+     const key=v.p.join(",");
+     if(!list.has(key))list.set(key,v);
+   }
+   return list.values();
+ }
  function plan(o){
-  if(o.forming||o.directMatch)return null;
-  if(!o.sim)return base.plan(o);
-  if(o.phase){
-    const arr=base.plan(applied(o));
-    if(arr)Object.assign(arr[0],{program:o.program??-1,anchor:o.anchor??-1,dated:o.dated??-1});
-    return arr;
-  }
-  // By default recording an actual result leaves today's selected actions intact.
-  if(adjusted(o)&&!o.rerank)o=withoutDay(o);
-  let best=null;
-  const seen=new Set();
-  for(const v of starts(o)){
-    const key=v.p.join(",");
-    if(seen.has(key))continue;
-    seen.add(key);
-    const result=optimize(v);
-    if(result&&(!best||better(result[0].priority,best[0].priority)))best=result;
-  }
-  return best;
+   if(o.forming||o.directMatch)return null;
+   if(!o.sim)return base.plan(o);
+   if(o.phase){
+     const arr=base.plan(applied(o));
+     if(arr)Object.assign(arr[0],{program:o.program??-1,anchor:o.anchor??-1,dated:o.dated??-1});
+     return arr&&o.sim.fullRound&&horizon(o)>1?roundPlan(o,horizon(o),arr[0]):arr;
+   }
+   // Event corrections can update later days without changing today's actions.
+   if(adjusted(o)&&!o.rerank)return extendLocked(o,plan(withoutDay(o)));
+   const count=horizon(o);
+   if(o.sim.fullRound&&count>2)return roundPlan(o,count);
+   let best=null;
+   for(const v of uniqueStarts(o)){
+     const result=optimize(v);
+     if(result&&(!best||better(result[0].priority,best[0].priority)))best=result;
+   }
+   if(best?.[1])best[1].projected=true;
+   return best;
+ }
+ function extendLocked(o,arr){
+   if(!arr||!o.sim.fullRound||horizon(o)<2)return arr;
+   // Simulate exactly one settlement on a copy. The user's day remains locked.
+   const later=plan(next(o,arr[0]))||[];
+   return [arr[0],...later.map(z=>({...z,projected:true}))];
  }
  function lock(o,arr){
   const v=base.lock(o,arr),z=arr[0];
@@ -440,6 +612,7 @@ const Growth=(base=>{
   a.sim=s;
   a.lock=null;
   a.k=Math.min(a.k,s.limit);
+  if(s.fullRound&&!cal.last)a.nextK=a.k;
   return a;
  }
  function advance(o,z,win=false){
@@ -459,6 +632,6 @@ const Growth=(base=>{
   if(o.sim&&o.day>=totalDays(o))return {...o,complete:{win}};
   return next(o,z,win);
  }
- return {...base,initial,dates,currentDate,totalDays,setLength,setDate,gain,trainingChoices,setNoStream,clearRoster,finishRoster,upgrade,examples,samples,skills,dims,rates,card,goal,exampleGoal,roundTwo,roundThree,goalForRound,tiers,estimate,thresholds,gradeHint,slots,observed,person,blank,copy,valid,totalSkills,options,rules,forecastAction,showOf,calc,progress,plan,lock,apply,forecast:next,advance,adjusted,withoutDay,blankDay,changeUnits};
+ return {...base,initial,dates,currentDate,totalDays,horizon,projection,setLength,setDate,gain,trainingChoices,setNoStream,clearRoster,finishRoster,upgrade,examples,samples,skills,dims,rates,card,goal,exampleGoal,roundTwo,roundThree,goalForRound,tiers,estimate,thresholds,gradeHint,slots,observed,person,blank,copy,valid,totalSkills,options,rules,forecastAction,showOf,calc,progress,plan,lock,apply,forecast:next,advance,adjusted,withoutDay,blankDay,changeUnits};
 })(typeof module!=="undefined"?require("./engine.js"):Engine);
 if(typeof module!=="undefined")module.exports=Growth;
