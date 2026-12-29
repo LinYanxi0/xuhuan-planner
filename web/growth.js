@@ -209,14 +209,46 @@ const Growth=(base=>{
  function applied(o){
    return o.phase&&o.before&&o.date&&I.includes(o.dated)?{...o,p:base.chat(o.p,o.dated,20)}:o;
  }
+ // A v1.4.5 save can have a second action locked after the stream filled
+ // the bar. Keep the stream, its real pressure and every other person's job.
+ function recoverActions(o){
+   const m=o?.lock;
+   if(o?.phase!==1||o.sim?.finalRush!==true||!base.finalRound(o)||!m||
+      !range(m.L,0,15)||!range(m.T,0,15)||!range(m.flip,0,15)||
+      !vec(o.p,4,v=>range(v,0,100))||
+      (o.pins!=null&&!vec(o.pins,4,v=>range(v,-1,7)))||
+      (m.train!==undefined&&!vec(m.train,4,v=>range(v,0,3))))return o;
+   const p=applied(o).p;
+   const blocked=I.filter(i=>has(m.L|m.T,i)&&p[i]>=100);
+   const skipped=I.filter(i=>has(m.L&m.T,i)&&p[i]+20>=100);
+   if(!blocked.length&&!skipped.length)return o;
+   const fixed={...o,lock:{...m},pins:(o.pins||base.automatic()).slice(),preview:null};
+   if(blocked.length){
+     // No legal first action: a live host or the show's requirements may
+     // also be invalid. Reopen just this day for confirmation.
+     for(const i of blocked)fixed.pins[i]=0;
+     fixed.phase=0;fixed.lock=null;
+     for(const k of ["eve","lockedTalk","lockedH","dated","program","anchor","match","complete"])delete fixed[k];
+   }
+   if(fixed.lock&&m.train)fixed.lock.train=m.train.slice();
+   for(const i of skipped){
+     if(fixed.pins[i]>=4)fixed.pins[i]=4;
+     if(!fixed.lock)continue;
+     fixed.lock.T&=~bits[i];fixed.lock.flip&=~bits[i];
+     if(fixed.lock.train)fixed.lock.train[i]=0;
+   }
+   return fixed;
+ }
  function starts(o){
    if(o.phase)return [applied(o)];
    if(!o.date||o.before===false)return [o];
    return (I.includes(o.pick)?[o.pick]:I).map(i=>({...o,date:false,pre:i,p:base.chat(o.p,i,20)}));
  }
+ function actionStart(o,i){
+   return o.date&&o.before!==false&&(!I.includes(o.pick)||o.pick===i)?Math.max(0,o.p[i]-20):o.p[i];
+ }
  function forecastAction(o,i,code){
-   const p=o.date&&o.before!==false&&(!I.includes(o.pick)||o.pick===i)?Math.max(0,o.p[i]-20):o.p[i];
-   return base.pressure(p,code,base.canRush(o));
+   return base.pressure(actionStart(o,i),code,base.canRush(o));
  }
  // A game event may rule out all streams even when pressure and skills permit one.
  function setNoStream(o,off){
@@ -236,9 +268,10 @@ const Growth=(base=>{
  }
  function optionsFor(o){
   const s=o.sim,bound=base.rules(o),items=[];
+  const rush=base.canRush(o);
   if(!bound.size)return items;
   for(let L=1;L<16;L++){
-    if(num[L]>s.limit||(L&bound.fixed)!==bound.live||(!base.canRush(o)&&I.some(i=>has(L,i)&&o.p[i]>=80)))continue;
+    if(num[L]>s.limit||(L&bound.fixed)!==bound.live||I.some(i=>has(L,i)&&!base.canAct(o.p[i],4,rush)))continue;
     const totals=totalSkills(s,L);
     s.shows.forEach((q,index)=>{
       if(s.selected!==-1&&s.selected!==index||q.host>=0&&!has(L,q.host))return;
@@ -256,7 +289,7 @@ const Growth=(base=>{
   const a=base.rules(o),s=o.sim;
   if(a.why||o.phase)return a;
   if(!a.size){
-    a.offReason=o.noStream?"今天已手动关闭直播，下一养成日恢复自动排班。":a.fixed?"按当前手动安排和压力，没有可参播的队员。":"全员参播后压力都会达到或超过 100。";
+    a.offReason=o.noStream?"今天已手动关闭直播，下一养成日恢复自动排班。":a.fixed?"按当前手动安排和压力，没有可参播的队员。" :base.canRush(o)?"全员行动前已满压，今天安排休息。":"全员参播后压力都会达到或超过 100。";
     return a;
   }
   if(!s?.shows.length)return a;
@@ -341,11 +374,11 @@ const Growth=(base=>{
  function future(o,p,hit){
   const rush=base.canRush(o,1)&&base.lastTraining(o,1);
   const k=base.allowed(p,o.nextK,rush);
-  const trainMask=I.reduce((m,i)=>m|((rush||p[i]<70)&&!has(hit,i)&&(o.ban?.[i]||0)<=1?bits[i]:0),0);
+  const trainMask=I.reduce((m,i)=>m|(base.canAct(p[i],1,rush)&&!has(hit,i)&&(o.ban?.[i]||0)<=1?bits[i]:0),0);
   const seen=new Map();
   for(let L=0;L<16;L++){
-    if(num[L]!==k||(!rush&&I.some(i=>has(L,i)&&p[i]>=80)))continue;
-    const T=I.reduce((m,i)=>m|(has(trainMask,i)&&(rush||!has(L,i)||p[i]<50)?bits[i]:0),0);
+    if(num[L]!==k||I.some(i=>has(L,i)&&!base.canAct(p[i],4,rush)))continue;
+    const T=I.reduce((m,i)=>m|(has(trainMask,i)&&(!has(L,i)||base.canAct(p[i],5,rush))?bits[i]:0),0);
     const z=base.act(p,L,T,0,o.nextTalk,0,rush);if(!z)continue;
     const h=z.day.indexOf(Math.max(...z.day));z.h=h;z.end=base.chat(z.day,h,o.nextTalk);
     const cost=(rush?num[base.fullMask(z.day)]*1000:0)+sum(z.end)+Math.max(...z.end)+sum(z.end.map(x=>x*x))*.0001;
@@ -506,12 +539,12 @@ const Growth=(base=>{
      let canTrain=0,ready=0,room=0,load=0,square=0;
      for(const i of I){
        load+=p[i];square+=p[i]*p[i];
-       if(rush||p[i]<80)room++;
-       if(!blocked[i]&&(rush||p[i]<70)){canTrain++;if(has(coreMask,i))ready++}
+       if(base.canAct(p[i],4,rush))room++;
+       if(!blocked[i]&&base.canAct(p[i],1,rush)){canTrain++;if(has(coreMask,i))ready++}
      }
      const liveNow=s.shows.length?Number(!!root.L):num[root.L];
      const primary=[liveNow,met,fanCoverage,coverage,liveDays,slots,s.compact?-num[root.L]:0,focused,
-       carry?ready:0,carry?Math.min(3,room):0,carry?Number(Math.min(...p)<50):0,rush?0:trainings,
+       carry?ready:0,carry?Math.min(3,room):0,carry?Number(p.some(x=>base.canAct(x,5,rush))):0,rush?0:trainings,
        g.type==="person"&&g.grade&&!numeric&&!(g.met!==null&&g.met>=g.count)?per:0,
        fans,card?.pts??0,per,prev?.eff??eff,rush?totalGain:0,-early,-full,trainings,-load,-Math.max(...p),-square,
        prev?.firstGain??gain.focusGain,num[root.T],-Math.max(...root.day),Number(has(root.L,leads[0])),Number(root.h===leads[0])];
@@ -528,7 +561,7 @@ const Growth=(base=>{
      let potentialGain=focused;
      for(let j=0;j<leads.length;j++){
        const i=leads[j];
-       if(!blocked[i]&&(rush||p[i]<70))potentialGain+=peakGain[j];
+       if(!blocked[i]&&base.canAct(p[i],1,rush))potentialGain+=peakGain[j];
      }
      path.reserve=[liveNow,fanCoverage,liveDays+Number(!!room),slots+Math.min(room,futureState.k),
        s.compact?-num[root.L]:0,potentialGain,trainings+canTrain,focused,coverage,-early,-load,-square];
@@ -569,8 +602,8 @@ const Growth=(base=>{
      for(const path of beam){
        const p=path.z.end,limit=base.allowed(p,futureState.k,rush);
        for(let L=0;L<16;L++){
-         if(num[L]!==limit||(!rush&&I.some(i=>has(L,i)&&p[i]>=80)))continue;
-         const safe=I.reduce((mask,i)=>mask|(!path.blocked[i]&&(rush||p[i]<(has(L,i)?50:70))?bits[i]:0),0);
+         if(num[L]!==limit||I.some(i=>has(L,i)&&!base.canAct(p[i],4,rush)))continue;
+         const safe=I.reduce((mask,i)=>mask|(!path.blocked[i]&&base.canAct(p[i],has(L,i)?5:1,rush)?bits[i]:0),0);
          // Every subset is legal. Rest may be preferable even for a safe trainee.
          for(let T=safe;;T=(T-1)&safe){
            const move=base.act(p,L,T,0,o.nextTalk,0,rush);
@@ -694,6 +727,6 @@ const Growth=(base=>{
   if(o.sim&&o.day>=totalDays(o))return {...o,complete:{win}};
   return next(o,z,win);
  }
- return {...base,initial,focusModes,focusFor,focusValue,focusLabel,setFocus,dates,currentDate,totalDays,horizon,projection,setLength,setDate,gain,trainingChoices,setNoStream,clearRoster,finishRoster,upgrade,examples,samples,skills,dims,rates,card,goal,exampleGoal,roundTwo,roundThree,goalForRound,tiers,estimate,thresholds,gradeHint,slots,observed,person,blank,copy,valid,totalSkills,options,rules,forecastAction,showOf,calc,progress,plan,lock,apply,forecast:next,advance,adjusted,withoutDay,blankDay,changeUnits};
+  return {...base,initial,focusModes,focusFor,focusValue,focusLabel,setFocus,dates,currentDate,totalDays,horizon,projection,setLength,setDate,gain,trainingChoices,setNoStream,clearRoster,finishRoster,upgrade,recoverActions,examples,samples,skills,dims,rates,card,goal,exampleGoal,roundTwo,roundThree,goalForRound,tiers,estimate,thresholds,gradeHint,slots,observed,person,blank,copy,valid,totalSkills,options,rules,actionStart,forecastAction,showOf,calc,progress,plan,lock,apply,forecast:next,advance,adjusted,withoutDay,blankDay,changeUnits};
 })(typeof module!=="undefined"?require("./engine.js"):Engine);
 if(typeof module!=="undefined")module.exports=Growth;

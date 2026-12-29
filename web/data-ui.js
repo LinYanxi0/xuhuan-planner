@@ -243,7 +243,11 @@ function rowCheck(name,desc,known,done){
    const reasons=jobs.map((job,i)=>{
      const row=E.trainingKind(job),p=s.people[i],mode=E.focusFor(o,i);
      const pinned=o.pins?.[i]>=0,role=E.isCore(o,i)?mode.label:"辅助 · 感知";
-     if(row<0)return `<div class="whyRow"><b>${dname(i)} · ${E.labels[job]}</b>　${pinned?"手动安排":o.ban?.[i]?"禁训中":"保留压力余量"}<span>${role}</span></div>`;
+     if(row<0){
+       const reason=job===4&&z.day[i]>=100?"直播后满压，不能加练":
+         o.p[i]===100&&!(o.before&&z.dated===i)?"行动前已满压":pinned?"手动安排":o.ban?.[i]?"禁训中":"保留压力余量";
+       return `<div class="whyRow"><b>${dname(i)} · ${E.labels[job]}</b>　${reason}<span>${role}</span></div>`;
+     }
      const values=p.t.map(t=>E.focusValue(mode,t)),single=mode.order.length===1;
      const best=Math.max(...values),goal=single?E.dims[mode.order[0]]:"加权增量";
      const why=pinned?"手动安排":o.phase?"已锁定白天安排":values[row]===best?(single?goal+"增量最高":"加权增量最高"):"优先补感知缺口";

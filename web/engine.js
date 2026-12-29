@@ -36,7 +36,7 @@ const Engine=(()=>{
     o.lock=null;delete o.preview;return true;
   }
   const masks=[0,1,2,3].map(k=>num.map((v,i)=>v===k?i:-1).filter(i=>i>=0));
-  const allowed=(p,k,rush=false)=>Math.min(k,rush?p.length:p.filter(x=>x+20<100).length);
+  const allowed=(p,k,rush=false)=>Math.min(k,p.filter(v=>canAct(v,4,rush)).length);
   const automatic=()=>[-1,-1,-1,-1];
   const initial=()=>({day:1,n:2,p:zeros(),k:1,s:"?",w:0,g:0,need:0,talk:56,nextTalk:56,nextK:1,phase:0,lock:null,pins:automatic(),team:team(),notes:["","","",""],ban:zeros()});
   // -1 is automatic. A manual action uses bit 2 for streaming and the two low bits for training.
@@ -58,25 +58,43 @@ const Engine=(()=>{
   const lastTraining=(o,offset=0)=>!!o?.sim&&o.day+offset===o.sim.rounds*span(o);
   const canRush=(o,offset=0)=>finalRound(o,offset)&&o.sim.finalRush===true;
   const fullMask=day=>I.reduce((m,i)=>day[i]>=100?m|bits[i]:m,0);
+  // Live always happens first. Rush permits a final action to fill the bar,
+  // but a full bar cannot start another action (including a training session).
   function pressure(p,v,rush=false){
-    const value=v===0?Math.max(0,p-30):p+(v&4?20:0)+(v&3?30:0);
-    return rush?Math.min(100,value):value;
+    if(v===0)return Math.max(0,p-30);
+    if(p>=100)return null;
+    if(v&4)p+=20;
+    if(v&3){
+      if(p>=100)return null;
+      p+=30;
+    }
+    return rush?Math.min(100,p):p;
+  }
+  function canAct(p,v,rush=false){
+    const result=pressure(p,v,rush);
+    return result!==null&&(rush||result<100);
   }
   function rules(o){
     const rush=canRush(o),pins=o.pins||automatic();
-    let fixed=0,live=0,training=0,unsafe=0,available=0;
+    let fixed=0,live=0,training=0,unsafe=0,alreadyFull=0,afterLive=0,available=0;
     for(const i of I){
       const v=pins[i],b=bits[i];
-      if(v<0){if(rush||o.p[i]+20<100)available++;continue}
+      if(v<0){if(canAct(o.p[i],4,rush))available++;continue}
       fixed|=b;
       if(v&4)live|=b;
       if(v&3)training|=b;
-      if(!rush&&pressure(o.p[i],v)>=100)unsafe|=b;
+      if(!canAct(o.p[i],v,rush)){
+        unsafe|=b;
+        if(o.p[i]>=100)alreadyFull|=b;
+        else if(pressure(o.p[i],v,rush)===null)afterLive|=b;
+      }
     }
     const limit=o.sim?.shows?.length?o.sim.limit:o.k;
     const size=o.noStream?0:Math.min(limit,num[live]+available);
     let why="";
-    if(unsafe)why=tag(unsafe,o)+" 白天压力会达到或超过 100，请减轻安排。晚间减压不能提前抵扣。";
+    if(alreadyFull)why=tag(alreadyFull,o)+" 行动前压力已达 100，无法直播或训练，请安排休息。";
+    else if(afterLive)why=tag(afterLive,o)+" 直播后压力已达 100，不能接着训练，请修改白天安排。";
+    else if(unsafe)why=tag(unsafe,o)+" 白天压力会达到或超过 100，请减轻安排。晚间减压不能提前抵扣。";
     else if(training&banned(o.ban))why=tag(training&banned(o.ban),o)+" 仍在禁训期，请取消训练。";
     else if(num[live]>limit)why=tag(live,o)+" 都指定了直播，超过今天的 "+limit+" 个名额。请调整参播者或直播规模。";
     else if(live&&o.noStream)why="已选择今日不开播，请取消指定的直播安排。";
@@ -102,7 +120,7 @@ const Engine=(()=>{
   }
   function daytime(p,l,t,rush=false){
     const x=p.map((v,i)=>pressure(v,(bits[i]&l?4:0)+(bits[i]&t?1:0),rush));
-    return rush||Math.max(...x)<100?x:null;
+    return x.every(value=>value!==null&&(rush||value<100))?x:null;
   }
   function chat(pre,h,amount){return pre.map((v,i)=>i===h?Math.max(0,v-amount):v)}
   function act(p,L,T,h,amount,flip=0,rush=false){
@@ -260,10 +278,10 @@ const Engine=(()=>{
       const sum=end.reduce((x,y)=>x+y,0),sq=end.reduce((x,y)=>x+y*y,0);
       if(lastTraining(o))return [-sum,-Math.max(...end),-sq,+(h===o.lock.h)];
       const rush=canRush(o,1)&&lastTraining(o,1);
-      const eligible=i=>!ban[i]&&(rush||end[i]<70);
-      const trainable=I.filter(eligible).length,dual=I.filter(i=>!ban[i]&&(rush||end[i]<50)).length;
+      const eligible=i=>!ban[i]&&canAct(end[i],1,rush);
+      const trainable=I.filter(eligible).length,dual=I.filter(i=>!ban[i]&&canAct(end[i],5,rush)).length;
       const slots=allowed(end,calendar(o).last?1:o.nextK,rush),coreFree=leaders(o).filter(eligible).length;
-      return [slots,coreFree,trainable-Math.max(0,slots-dual-I.filter(i=>(rush||end[i]<80)&&!eligible(i)).length),
+      return [slots,coreFree,trainable-Math.max(0,slots-dual-I.filter(i=>canAct(end[i],4,rush)&&!eligible(i)).length),
         -Math.max(...end),-sum,-sq,-leaders(o).reduce((a,i)=>a+end[i],0),+(h===o.lock.h)];
     };
     function best(mode,target=-1,pick=-1,lucky=-1){
@@ -341,6 +359,6 @@ const Engine=(()=>{
       (!o.phase||(!rules(o).why&&(o.lock.L&rules(o).fixed)===rules(o).live&&(o.lock.T&rules(o).fixed)===rules(o).training&&!(o.lock.flip&rules(o).fixed)))&&
       (!o.preview||ready(o.preview));
   }
-  return {letters,bits,I,core,leaders,isCore,setLeader,remap,num,allowed,finalRound,lastTraining,canRush,fullMask,banAfter,nextBan,tag,act,span,calendar,pendingNight,cupKnown,chat,initial,advance,gain,plan,after,compact,lock,valid,clean,sample,pair,automatic,actions,rules,kinds,trainingKind,labels,pressure,roster,team,playerName,validTeam,evening,settle,forecast};
+  return {letters,bits,I,core,leaders,isCore,setLeader,remap,num,allowed,finalRound,lastTraining,canRush,canAct,fullMask,banAfter,nextBan,tag,act,span,calendar,pendingNight,cupKnown,chat,initial,advance,gain,plan,after,compact,lock,valid,clean,sample,pair,automatic,actions,rules,kinds,trainingKind,labels,pressure,roster,team,playerName,validTeam,evening,settle,forecast};
 })();
 if(typeof module!=="undefined")module.exports=Engine;

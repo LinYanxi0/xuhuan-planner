@@ -41,13 +41,15 @@ const Transfer=(()=>{
    if(code.length>limit)throw Error("Progress too long");
    return code;
  }
- function decode(raw,E){
+ function decode(raw,E,onRecovery){
    if(typeof raw!=="string"||raw.length>limit+4096)throw Error("Invalid transfer length");
    const code=raw.trim().split("#p=").at(-1);
    if(!/^[A-Za-z0-9_-]{1,48000}$/.test(code))throw Error("Invalid transfer format");
    const src=new TextDecoder("utf-8",{fatal:true}).decode(Uint8Array.from(atob(code.replaceAll("-","+").replaceAll("_","/")),c=>c.charCodeAt(0)));
    const value=JSON.parse(src);
-   return snapshot(value,E,true);
+   const fixed=E.recoverActions(value),result=snapshot(fixed,E,true);
+   if(fixed!==value)onRecovery?.();
+   return result;
  }
  return {snapshot,encode,decode};
 })();

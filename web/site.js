@@ -31,7 +31,7 @@ $("top").innerHTML=`<div class="topinner"><a class="brand" href="index.html"><im
 </div>
 ${page==="plan"?'<button type="button" id="share" class="btn soft end">'+icon("copy")+'进度与隐私</button>':'<a class="end ghost btn" href="plan.html" id="resume"></a>'}</div>`;
 document.querySelectorAll("[data-icon]").forEach(q=>q.insertAdjacentHTML("afterbegin",icon(q.dataset.icon)));
-document.querySelector("footer").innerHTML=page==="plan"?'<span id="disk">v1.4.5 · 进度保存在当前浏览器。用「进度与隐私」转移或清除。</span><a href="index.html">查看速查</a>':'<span>虚环 · 非官方养成工具　v1.4.5</span><a href="plan.html">进入实时排班</a>';
+document.querySelector("footer").innerHTML=page==="plan"?'<span id="disk">v1.4.6 · 进度保存在当前浏览器。用「进度与隐私」转移或清除。</span><a href="index.html">查看速查</a>':'<span>虚环 · 非官方养成工具　v1.4.6</span><a href="plan.html">进入实时排班</a>';
 const key="xh.plan.v2",prefs="xh.guide.v1",names=["无","小播","中播","大播"],C=[[1,"单核"],[2,"双核"]],T=[[50,"−50"],[60,"−60"]],K=[[1,"小播"],[2,"中播"],[3,"大播"]];
 const esc=v=>String(v).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
 let teamNames=E.examples.slice();
@@ -49,7 +49,7 @@ function note(s){$("toast").textContent=s;clearTimeout(timer);timer=setTimeout((
 function readProgress(){
   const saved=read(key);
   // Earlier builds persisted an automatic true even before the final round.
-  // Never re-evaluate a confirmed day with a different pressure limit.
+  // Keep the old pressure setting for confirmed days, then verify action order.
   if(saved&&!saved.usesRushOptIn){
     for(const item of [saved.state,...(Array.isArray(saved.past)?saved.past:[])]){
       if(item?.sim?.finalRush===true&&!item.phase){
@@ -58,14 +58,23 @@ function readProgress(){
       }
     }
   }
+  if(saved?.state){
+    const fixed=E.recoverActions(saved.state);
+    if(fixed!==saved.state&&page==="plan")note(recoveryNote(fixed));
+    saved.state=fixed;
+  }
+  if(Array.isArray(saved?.past))saved.past=saved.past.map(E.recoverActions);
   return saved;
+}
+function recoveryNote(o){
+  return o.phase?"已移除旧进度中直播满压后的训练，请核对属性。":"旧进度含满压后安排的工作，已回到当天白天，请重新确认。";
 }
 const storage=readProgress();
 if(E.valid(storage?.state)&&!storage.state.forming)teamNames=E.team(storage.state);
 if(page==="guide"){
   reference(esc);const r=read(prefs);
   let n=E.valid(storage?.state)?storage.state.n:r?.n===1?1:2,t=E.valid(storage?.state)?storage.state.talk:(Number.isInteger(r?.amount)&&r.amount>=0&&r.amount<=100?r.amount:56);
-  const resume=()=>{const o=read(key)?.state;$("resume").textContent=!E.valid(o)?"打开排班":o.forming?"继续组队":o.complete?"查看本关结果":o.match||o.directMatch?"继续第 "+E.calendar(o).r+" 轮比赛":`继续第 ${o.day} 养成日`};
+  const resume=()=>{const o=readProgress()?.state;$("resume").textContent=!E.valid(o)?"打开排班":o.forming?"继续组队":o.complete?"查看本关结果":o.match||o.directMatch?"继续第 "+E.calendar(o).r+" 轮比赛":`继续第 ${o.day} 养成日`};
   resume();window.addEventListener("pageshow",resume);
   function art(){
     const paths=Array.from({length:50},(_,i)=>`<ellipse rx="${172+i*.86}" ry="${52+i*.96}" transform="rotate(${-25+i*.26})" opacity="${.1+.10*Math.sin(i/15)}" stroke="url(#sweep)" stroke-width="1.3"/>`).join("");
@@ -124,10 +133,11 @@ function trainingGroups(z,o){
 }
 let state=E.valid(storage?.state)?storage.state:E.initial(),past=Array.isArray(storage?.past)?storage.past.filter(E.valid).slice(-30):[],days;
 function loadProgress(raw){
-  const value=Transfer.decode(raw,E);
+  let recovered=false;
+  const value=Transfer.decode(raw,E,()=>{recovered=true});
   if(JSON.stringify(state)!==JSON.stringify(value))push();
   state=value;
-  note("进度已载入 · 关卡第 "+E.currentDate(value)+" 天");
+  note(recovered?recoveryNote(value):"进度已载入 · 关卡第 "+E.currentDate(value)+" 天");
 }
 function restoreLink(){
   if(!location.hash.startsWith("#p="))return;
@@ -284,9 +294,11 @@ function pick(i){
   $("editTitle").textContent=num(i)+" 的白天安排";
   const cap=state.noStream?"已勾选「今日不开播」":(state.sim.shows.length?"本场":names[state.k])+"最多 "+(state.sim.shows.length?state.sim.limit:state.k)+" 人";
   $("editNote").textContent=`${E.isCore(state,i)?"核心":"辅助"}　晨压 ${p}　·　${cap}`;
-  const rush=E.canRush(state);
-  const caution=rush?(E.lastTraining(state)?"今天满压不影响最后一场比赛。":"今天满压会触发后续两天禁训。"):"达到 100 的动作不可选。";
-  $("editHelp").textContent=(state.date&&state.before&&(state.pick===-1||state.pick===i)?"按行动前约会减 20 计算，自动约会仅一人抵扣。":"右侧为行动后的压力。")+caution;
+  const rush=E.canRush(state),start=E.actionStart(state,i);
+  const caution=start>=100?"已满压，只能休息。":start>=80?"直播后压力会达到 100，不能再训练。":
+    "先直播再训练，直播后须低于 100 才能加练。";
+  $("editHelp").textContent=(state.date&&state.before&&(state.pick===-1||state.pick===i)?`按行动前约会减压后 ${start} 计算，自动约会仅一人抵扣。`:"")+
+    caution+(rush?"冲刺仅允许最后一项行动满压。":"未开启冲刺，日终压力须低于 100。");
   const box=$("editChoices");box.replaceChildren();
   const options=[-1,0,4,1,5,3,7,2,6];
   for(const code of options){
@@ -297,8 +309,13 @@ function pick(i){
     const hint=code===-1?(suggested<0?"等待其他队员调整":E.labels[suggested]):"";
     const noTrain=code>0&&(code&3)&&state.ban?.[i]>0;
     const noLive=state.noStream&&code>=4;
-    btn.disabled=code>=0&&(!rush&&forecast>=100||noTrain||noLive);
+    const stopped=code>0&&forecast===null;
+    btn.disabled=code>=0&&(stopped||!rush&&forecast>=100||noTrain||noLive);
     btn.innerHTML=`<span class="optiontext"><b>${actionText(main)}</b>${hint?"<span>"+actionText(hint)+"</span>":""}</span><span class="optionvalue">${forecast===null?"—":forecast}</span>`;
+    if(stopped){
+      btn.querySelector(".optionvalue").textContent="满压";
+      btn.title=start>=100?"已满压，不能安排工作":"先直播会满压，不能接着训练";
+    }
     if(noTrain)btn.querySelector(".optionvalue").textContent="禁训";
     if(noLive)btn.querySelector(".optionvalue").textContent="停播";
     if(forecast>=80)btn.querySelector(".optionvalue").classList.add("high");
@@ -350,7 +367,8 @@ function drawTable(z){
       if(!code)cell.insertAdjacentHTML("beforeend",chip("休息","rest"));
     }else{
       const edit=document.createElement("button");
-      edit.className="editday"+(manual?" pinned":"")+(v>=100&&!E.canRush(state)?" invalid":"");
+      const invalid=code>=0&&(v===null||v>=100&&!E.canRush(state));
+      edit.className="editday"+(manual?" pinned":"")+(invalid?" invalid":"");
       edit.id="edit"+i;edit.type="button";edit.setAttribute("aria-haspopup","dialog");
       edit.setAttribute("aria-label",`修改 ${ix} 白天安排，${manual?"手动指定":"自动推荐"}，${display}`);
       edit.innerHTML=`<span class="edittitle">${actionText(display)}</span><small>${manual?"手动":"自动"}</small>${icon("edit")}`;
@@ -616,9 +634,9 @@ function renderRush(o,z){
   $("rushStage").textContent=last?"最后一个养成日":"距收官赛还有 "+(E.totalDays(o)-o.day+1)+" 个养成日";
   $("rushPanel").classList.toggle("active",active);
   const names=hit?who(hit)+(o.phase?"已满压。":"预计满压。"):"";
-  $("rushHint").textContent=!active?"默认关闭，白天压力须低于 100。"+(o.phase?"白天安排已锁定。":"勾选后允许满压换取额外收益。") :names+(last?
-    "今天可以同时直播和训练，压力封顶 100。满压不影响明天的比赛，赛后本关结束。":
-    "满压后两个自然日不能训练，排班会比较今天的收益和后续损失。")+(o.ban?.some(Boolean)?" 已有禁训仍然生效。":"");
+  $("rushHint").textContent=!active?"默认关闭，白天压力须低于 100。"+(o.phase?"白天安排已锁定。":"勾选后只允许最后一项行动满压。"):
+    names+"先直播再训练。行动前压力 80～99 时只能选一项，已满 100 时只能休息。"+
+    (last?"满压不影响明天的比赛。":"提前满压后两个自然日不能训练。")+(o.ban?.some(Boolean)?" 已有禁训仍然生效。":"");
 }
 function render(){
   const o=state,night=o.phase===1,c=E.calendar(o);

@@ -5,6 +5,77 @@ const E=require("../web/growth.js");
 const Share=require("../web/transfer.js");
 const Programs=require("../web/catalog.js");
 
+test("每次开工前都必须低于 100，直播在前，最后一项才能封顶",()=>{
+  for(const rush of [false,true])for(let p=0;p<=100;p++)for(let code=0;code<=7;code++){
+    const live=!!(code&4),train=!!(code&3),afterLive=p+(live?20:0);
+    const final=code?afterLive+(train?30:0):Math.max(0,p-30);
+    const ok=!code||(p<100&&(!train||afterLive<100)&&(rush||final<100));
+    assert.equal(E.canAct(p,code,rush),ok);
+    const z=E.act([p,0,0,0],Number(live),Number(train),0,56,0,rush);
+    assert.equal(!!z,ok);
+    if(ok)assert.equal(z.day[0],Math.min(final,100));
+  }
+});
+test("冲刺 79 能加练，80、81 和 99 只能选一项，100 只能休息",()=>{
+  for(const p of [79,80,81,99,100]){
+    const o=E.setDate(E.initial(),14);o.sim.finalRush=true;o.p=[p,0,0,0];
+    for(const code of [1,2,3,4,5,6,7]){
+      o.pins[0]=code;
+      const ok=p<(code>=5?80:100);
+      assert.equal(!!E.plan(o),ok);assert.equal(!E.rules(o).why,ok);
+      assert.equal(E.forecastAction(o,0,code)!==null,ok);
+      if(!ok)assert.match(E.rules(o).why,/100/);
+    }
+    o.pins[0]=0;assert.equal(E.plan(o)[0].day[0],p-30);
+  }
+  const o=E.setDate(E.initial(),14);o.sim.finalRush=true;o.p=[100,100,100,100];
+  o.sim.shows=[E.card(1)];assert.equal(E.options(o).length,0);
+  const z=E.plan(o)[0];assert.equal(z.L|z.T,0);assert.deepEqual(z.day,[70,70,70,70]);
+});
+test("行动前约会可解锁同日两项，行动后约会与夜间减压均不能提前解锁",()=>{
+  const o=E.setDate(E.initial(),14);o.sim.finalRush=true;o.date=true;o.pins[0]=5;o.p=[81,44,63,70];
+  for(const pick of [0,-1,1]){
+    o.pick=pick;o.before=false;assert.equal(E.plan(o),null);
+    o.before=true;const plans=E.plan(o);
+    if(pick===1){assert.equal(plans,null);continue}
+    assert.equal(plans[0].dated,0);assert.equal(plans[0].day[0],100);
+    const l=E.lock(o,plans);assert(E.valid(l));assert.deepEqual(E.plan(l)[0].day,plans[0].day);
+    assert.deepEqual(E.calc(l,E.plan(l)[0]).rows[0].tr,E.rates()[0]);
+  }
+  o.pick=0;o.p[0]=100;assert.equal(E.plan(o),null);
+  o.p[0]=99;assert(E.plan(o));o.ban[0]=1;assert.equal(E.plan(o),null);
+});
+test("今明与整轮预排不会给满压者派工作，也不会在直播满压后再加练",()=>{
+  for(const fullRound of [false,true])for(const len of [2,3,5]){
+    const o=E.setLength(E.initial(),len);o.sim.rounds=1;o.sim.fullRound=fullRound;
+    o.sim.finalRush=true;o.p=[81,79,100,89];o.talk=0;o.nextTalk=0;
+    o.pins=[4,5,0,3];o.k=2;
+    const plans=E.plan(o);assert.equal(plans.length,fullRound?len:2);
+    assert.deepEqual(plans[0].day,[100,100,70,100]);
+    assert.equal(plans[1].L&11,0);assert.equal(plans[1].T&11,0);
+    for(const row of E.projection(o,plans).rows){
+      row.jobs.forEach((v,i)=>{
+        if(row.pre[i]>=100)assert.equal(v,0);
+        if(v>=5)assert(row.pre[i]<80);
+        if(v===4)assert.deepEqual(row.gain.rows[i].tr,[0,0,0]);
+      });
+    }
+  }
+});
+test("旧版已锁定的非法加练只去除训练，原直播与夜晚实压、其他队员保持不变",()=>{
+  const o=E.setDate(E.initial(),14);o.sim.finalRush=true;o.p=[79,55,32,45];o.pins[0]=5;
+  o.sim.shows=[{...E.card(1),host:0}];o.sim.limit=1;
+  const old=E.lock(o,E.plan(o));old.p[0]=81;old.eve.actual[0]=88;
+  const fixed=E.recoverActions(old);assert(E.valid(fixed));assert.equal(fixed.phase,1);
+  assert.equal(fixed.lock.T,old.lock.T&~1);assert.equal(fixed.lock.L,old.lock.L);
+  assert.equal(fixed.pins[0],4);assert.deepEqual(fixed.eve,old.eve);
+  const z=E.plan(fixed)[0];assert.deepEqual(E.calc(fixed,z).rows[0].delta,[0,63,0]);
+  const restored=Share.decode(Buffer.from(JSON.stringify(old)).toString("base64url"),E);
+  assert.equal(restored.lock.T,fixed.lock.T);assert.equal(restored.eve.actual[0],88);
+  old.p[0]=100;const day=E.recoverActions(old);assert(E.valid(day));assert.equal(day.phase,0);
+  assert.equal(day.day,old.day);assert.equal(day.pins[0],0);
+});
+
 test("末轮冲刺默认关闭，旧进度缺少开关也须主动开启，重新开局不继承本局选择",()=>{
   for(const len of [1,2,3,5,99])for(const fullRound of [false,true]){
     const o=E.setLength(E.initial(),len);o.day=E.totalDays(o);
@@ -12,25 +83,25 @@ test("末轮冲刺默认关闭，旧进度缺少开关也须主动开启，重�
     assert.equal(o.sim.finalRush,false);assert(!E.canRush(o));
     assert.deepEqual(E.plan(o)[0].day,[60,59,50,90]);
     delete o.sim.finalRush;
-    assert(!E.canRush(o));assert.equal(E.forecastAction(o,0,5),140);
+    assert(!E.canRush(o));assert.equal(E.forecastAction(o,0,5),null);
     E.upgrade(o);assert.equal(o.sim.finalRush,false);
     o.sim.finalRush=true;
-    assert(E.canRush(o));assert.equal(E.forecastAction(o,0,5),100);
+    assert(E.canRush(o));assert.equal(E.forecastAction(o,0,5),null);
     assert(Share.decode(Share.encode(o,E),E).sim.finalRush);
     assert(E.clearRoster(o,false).sim.finalRush);assert(!E.clearRoster(o,true).sim.finalRush);
   }
 });
-test("第 14 天手动开启冲刺，晨压 90 同时直播和训练按 100 结算，属性和粉丝各计一次",()=>{
-  const o=E.setDate(E.initial(),14);o.p=[90,89,80,70];o.sim.limit=1;
+test("末轮晨压 81 直播后已满，不能再训练，主持人收益和粉丝只结算一次",()=>{
+  const o=E.setDate(E.initial(),14);o.p=[81,89,80,70];o.sim.limit=1;
   o.sim.finalRush=true;
   o.sim.shows=[{...E.card(1),host:0}];o.sim.fans=8000;o.sim.pts=50;
   assert(E.lastTraining(o)&&E.canRush(o));assert.equal(E.rules(o).why,"");
   const plan=E.plan(o),z=plan[0];
-  assert.equal(z.L,1);assert.equal(z.T,15);assert.equal(z.anchor,0);
-  assert.deepEqual(z.day,[100,100,100,100]);assert.equal(E.forecastAction(o,0,5),100);
+  assert.equal(z.L,1);assert.equal(z.T,14);assert.equal(z.anchor,0);
+  assert.deepEqual(z.day,[100,100,100,100]);assert.equal(E.forecastAction(o,0,5),null);
   const r=E.calc(o,z);
-  assert.deepEqual(r.rows[0].tr,[66,24,22]);assert.deepEqual(r.rows[0].live,[0,63,0]);
-  assert.deepEqual(r.rows[0].delta,[66,87,22]);
+  assert.deepEqual(r.rows[0].tr,[0,0,0]);assert.deepEqual(r.rows[0].live,[0,63,0]);
+  assert.deepEqual(r.rows[0].delta,[0,63,0]);
   const locked=E.lock(o,plan);assert(E.valid(locked));assert.deepEqual(locked.eve.actual,z.day);
   const transferred=Share.decode(Share.encode(locked,E),E);
   const night=E.plan(transferred)[0];assert.deepEqual(night.ban,[0,0,0,0]);
@@ -41,7 +112,7 @@ test("第 14 天手动开启冲刺，晨压 90 同时直播和训练按 100 结�
     assert.equal(E.currentDate(end),15);assert.equal(E.horizon(end),0);
     const totals=E.apply(end,E.plan(end)[0]);
     assert.equal(totals.fans,14916);assert.equal(totals.pts,269);
-    assert.deepEqual(totals.people[0].earned,[66,87,22]);
+    assert.deepEqual(totals.people[0].earned,[0,63,0]);
     assert.equal(E.advance(end,null,win),end);
   }
 });
@@ -66,7 +137,7 @@ test("按轮数和轮长判断收官，手动满压、关闭冲刺、禁训与�
 test("提前满压后两天禁训，行动后的约会和情绪管理不会清除禁训",()=>{
   const o=E.setLength(E.initial(),4);o.sim.rounds=1;o.sim.fullRound=true;
   o.sim.finalRush=true;
-  o.p=[90,0,0,0];o.pins[0]=5;o.date=true;o.before=false;o.pick=0;
+  o.p=[79,0,0,0];o.pins[0]=5;o.date=true;o.before=false;o.pick=0;
   const plan=E.plan(o),z=plan[0];assert.equal(z.day[0],100);assert.equal(z.adjusted[0],80);
   assert(!(plan[1].T&1));assert(!(plan[2].T&1));
   const l=E.lock(o,plan);l.eve.target=0;
