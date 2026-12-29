@@ -2,6 +2,9 @@
 (()=>{
 const E=Growth,$=id=>document.getElementById(id),page=document.body.dataset.page;
 const icons={
+ repo:'<circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M6 7.5v9M18 7.5v1c0 6-12 2-12 8"/>',
+ feedback:'<path d="M5 3.5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-6.5 4v-16a2 2 0 0 1 1.5-2zM8 8.5h8M8 12.5h5"/>',
+ video:'<rect x="2.5" y="6" width="19" height="15" rx="3.5"/><path d="m7 2 4 4m6-4-4 4m-3 4v7l6-3.5z"/>',
  edit:'<path d="M15.2 5.1 19 9m-15.7 12 4.9-1.3L21 6.9a2 2 0 0 0 0-2.8L19.9 3a2 2 0 0 0-2.8 0L4.3 15.8z"/>',
  book:'<path d="M3 4.5Q8 3 12 6q4-3 9-1.5V20q-5-1.5-9 1-4-2.5-9-1zM12 6v15"/>',
  calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4m8-4v4M3 10h18m-13 5h2m4 0h2m-8 3h2"/>',
@@ -21,14 +24,14 @@ const icon=name=>`<svg class="ico" aria-hidden="true" viewBox="0 0 24 24">${icon
 const nav=(key,title,i)=>`<a href="${key==="guide"?"index.html":"plan.html"}" ${key===page?'aria-current="page"':''}>${icon(i)}${title}</a>`;
 $("top").innerHTML=`<div class="topinner"><a class="brand" href="index.html"><img src="logo.svg" alt=""><strong>虚环</strong><span>养成助手</span></a>
 <nav aria-label="主导航">${nav("guide","养成速查","book")}${nav("plan","实时排班","calendar")}</nav>
+<div class="projectLinks" role="group" aria-label="项目与帮助">
+  <a href="https://github.com/Tomiko111/xuhuan-planner" target="_blank" rel="noopener noreferrer">${icon("repo")}GitHub 项目</a>
+  <a href="https://github.com/Tomiko111/xuhuan-planner/issues" target="_blank" rel="noopener noreferrer">${icon("feedback")}问题反馈</a>
+  <a href="https://www.bilibili.com/video/BV1bNSJzLE3j" target="_blank" rel="noopener noreferrer">${icon("video")}B 站视频</a>
+</div>
 ${page==="plan"?'<button type="button" id="share" class="btn soft end">'+icon("copy")+'进度与隐私</button>':'<a class="end ghost btn" href="plan.html" id="resume"></a>'}</div>`;
 document.querySelectorAll("[data-icon]").forEach(q=>q.insertAdjacentHTML("afterbegin",icon(q.dataset.icon)));
 document.querySelector("footer").innerHTML=page==="plan"?'<span id="disk">v1.4.5 · 进度保存在当前浏览器。用「进度与隐私」转移或清除。</span><a href="index.html">查看速查</a>':'<span>虚环 · 非官方养成工具　v1.4.5</span><a href="plan.html">进入实时排班</a>';
-document.querySelector("footer").insertAdjacentHTML("beforeend",`<div class="projectLinks">
-  <a href="https://github.com/Tomiko111/xuhuan-planner" target="_blank" rel="noopener noreferrer">GitHub 项目</a>
-  <a href="https://github.com/Tomiko111/xuhuan-planner/issues" target="_blank" rel="noopener noreferrer">问题反馈</a>
-  <a href="https://www.bilibili.com/video/BV1bNSJzLE3j" target="_blank" rel="noopener noreferrer">B 站视频</a>
-</div>`);
 const key="xh.plan.v2",prefs="xh.guide.v1",names=["无","小播","中播","大播"],C=[[1,"单核"],[2,"双核"]],T=[[50,"−50"],[60,"−60"]],K=[[1,"小播"],[2,"中播"],[3,"大播"]];
 const esc=v=>String(v).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
 let teamNames=E.examples.slice();
