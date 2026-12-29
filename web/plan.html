@@ -102,6 +102,11 @@
       </div>
       <section class="panel result">
         <div class="row heading"><h2 data-icon="group" id="dayhead"><span>今日安排</span></h2><span id="safety"></span></div>
+        <div id="rushPanel" class="rushPanel" hidden>
+          <label><input type="checkbox" id="finalRush" aria-describedby="rushHint"><b>末轮冲刺</b></label>
+          <span id="rushStage"></span>
+          <p id="rushHint" aria-live="polite"></p>
+        </div>
         <div id="status" role="alert" hidden></div>
         <div id="showResult" hidden></div>
         <div class="prompt" id="entry"></div>
@@ -163,7 +168,8 @@
         <p>每人每天最多参播和训练各一次。直播加 20、训练加 30、休息减 30，休息时不参播也不训练。白天结束后可修正实际压力，已完成的行动保持不变。</p>
         <p>情绪管理给一人减压，默认 56。勾选后可将夜聊大会或奇迹杯加入比较，每晚只选一个活动。夜聊大会全员减 10，实际抽中的一人再减 15。奇迹杯胜利仅 MVP 减 70，失败仅 SVP 减 50，结果和人选每晚重新填写，与轮末比赛独立。压力最低为 0。</p>
         <p>发生随机事件后，优先保留下次直播和核心训练机会，再比较可训练人数、最高压力与总压力。抽取结果揭晓前，夜聊大会仅按保底减压推荐。禁训默认按两个自然日计算，比赛日也计入，可在队员设置里校正。</p>
-        <p>晨压加上白天行动必须小于 100。优先开你选的最高档，人数压力不允许时尝试降档。若当天并没开放该档，请按实际选项调整。</p>
+        <p>通常要求白天压力低于 100。进入最后一轮时默认开启「末轮冲刺」，可手动关闭。直播和训练可同时安排，压力封顶 100，收益照常计算。仍在禁训期的队员不能训练。</p>
+        <p>末轮提前满压后，接下来两个自然日不能训练。行动后约会或夜间减压不会清除已触发的禁训。最后一个养成日满压不影响收官比赛，赛后关卡结束，无需为下一轮保留压力。</p>
         <p>每名核心可分别设置「训练属性倾向」。单项比较该属性的实际增量。双项按（主项 × 2 ＋ 副项）÷ 3 比较，三项取平均值。每名核心权重相同，双核的加权增量相加。分数只用于推荐，实际三项属性分别照常结算。</p>
         <p>辅助优先选择感知增量最高的训练。队员切回核心时恢复自己的倾向。若感知尚未达标，核心也可能改选能补足缺口的项目。手动安排、禁训和压力限制优先。</p>
         <p>快捷模式按直播规模和训练比例估算，感知缺口的 1 份以该队员一次训练最多能增加的感知为准。填写具体直播后，按唱歌、跳舞、游戏、杂谈逐项相加，校验人数上限与指定主持人。所有参播者获得参与者加成，主持人再拿额外加成。</p>
@@ -249,7 +255,7 @@
   <div class="row"><h2 id="editTitle">修改白天安排</h2><button type="button" id="closePicker" aria-label="关闭白天安排">×</button></div>
   <p id="editNote"></p>
   <div id="editChoices"></div>
-  <div class="helper" id="editHelp">选项右侧是行动后的压力。达到 100 的动作不可选。</div>
+  <div class="helper" id="editHelp">选项右侧是行动后的压力。请核对当前压力规则。</div>
 </dialog>
 <dialog id="exchange" aria-labelledby="exchangeName">
   <div class="row exchangeTop"><h2 id="exchangeName">跨设备进度</h2><button id="exClose" class="btn soft" type="button">关闭</button></div>

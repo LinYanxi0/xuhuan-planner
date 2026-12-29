@@ -76,6 +76,35 @@ def make_log(text, old, target, changes, day):
     return f"{TITLE}\n\n{block}\n\n{text[len(TITLE):].lstrip()}"
 
 
+README = ROOT / "README.md"
+
+
+def make_readme(text, log):
+    """Rebuild only the two marked regions, leaving the usage guide intact."""
+    info = latest(log)
+    headers = list(HEADER.finditer(log))
+    version = info["version"]
+    link = f"https://github.com/Tomiko111/xuhuan-planner/releases/download/v{version}/xuhuan-planner-{version}.zip"
+    current = f"## 当前版本 v{version}\n\n"
+    current += "\n".join("- " + line for line in info["changes"])
+    current += f"\n\n[下载 v{version} 离线包]({link}) · [查看历史版本](#历史版本更新)"
+    history = []
+    for index, header in enumerate(headers[1:], start=1):
+        end = headers[index + 1].start() if index + 1 < len(headers) else len(log)
+        body = log[header.end():end].strip()
+        if not any(line.startswith("- ") and line[2:].strip() for line in body.splitlines()):
+            raise ValueError("Empty release history for " + header[1])
+        day = "　" + header[2] if header[2] else ""
+        history.append(f"<details>\n<summary><strong>v{header[1]}</strong>{day}</summary>\n\n{body}\n\n</details>")
+
+    for key, body in (("current", current), ("history", "\n\n".join(history))):
+        start, end = (f"<!-- version-{key}:{part} -->" for part in ("start", "end"))
+        if text.count(start) != 1 or text.count(end) != 1 or text.index(start) >= text.index(end):
+            raise ValueError("Check README version markers for " + key)
+        text = text[:text.index(start) + len(start)] + "\n\n" + body + "\n\n" + text[text.index(end):]
+    return text
+
+
 def canonical(path):
     return path.read_text(encoding="utf-8-sig").encode("utf-8")
 
@@ -103,6 +132,9 @@ def check():
     meta = latest(log)
     if not meta["date"] or BUILD.read_text(encoding="utf-8") != stamp(log):
         raise ValueError("Run versioning.py with the feature version and public notes to refresh docs/version.json")
+    readme = README.read_text(encoding="utf-8")
+    if readme != make_readme(readme, log):
+        raise ValueError("README is out of sync with CHANGELOG")
     return meta
 
 
@@ -115,8 +147,10 @@ def main():
     args = p.parse_args()
     log = make_log(LOG.read_text(encoding="utf-8"),args.from_version,args.version,args.change,args.date)
     build = stamp(log)
+    readme = make_readme(README.read_text(encoding="utf-8"), log)
     LOG.write_text(log, encoding="utf-8", newline="\n")
     BUILD.write_text(build, encoding="utf-8", newline="\n")
+    README.write_text(readme, encoding="utf-8", newline="\n")
     print(json.dumps(check(),ensure_ascii=True))
 
 

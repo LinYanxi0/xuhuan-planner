@@ -13,11 +13,34 @@ class ReleaseTests(unittest.TestCase):
     def test_readme_has_current_release_notes(self):
         version = ver.feature_version()
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        first_section = readme.split("\n## ", 2)[1]
-        heading, _, notes = first_section.partition("\n")
-        self.assertEqual(heading.strip(), "当前版本 v" + version)
-        self.assertTrue(any(s.startswith("- ") and s[2:].strip() for s in notes.splitlines()))
-        self.assertIn(f"/releases/download/v{version}/xuhuan-planner-{version}.zip", notes)
+        log = ver.LOG.read_text(encoding="utf-8")
+        self.assertEqual(readme, ver.make_readme(readme, log))
+        current = readme.split("<!-- version-current:start -->")[1].split("<!-- version-current:end -->")[0]
+        self.assertIn("## 当前版本 v" + version, current)
+        self.assertIn(f"/releases/download/v{version}/xuhuan-planner-{version}.zip", current)
+        for change in ver.latest(log)["changes"]:
+            self.assertIn("- " + change, current)
+        history = readme.split("<!-- version-history:start -->")[1].split("<!-- version-history:end -->")[0]
+        headers = list(ver.HEADER.finditer(log))
+        self.assertEqual(history.count("<details>"), len(headers) - 1)
+        for i, header in enumerate(headers[1:], start=1):
+            end = headers[i + 1].start() if i + 1 < len(headers) else len(log)
+            self.assertEqual(history.count(f"<strong>v{header[1]}</strong>"), 1)
+            self.assertIn(log[header.end():end].strip(), history)
+
+    def test_readme_moves_old_notes_into_history_once(self):
+        doc = ("Intro\n<!-- version-current:start -->\n<!-- version-current:end -->\nKeep this guide\n"
+               "<!-- version-history:start -->\n<!-- version-history:end -->\nEnd")
+        log = "# 更新记录\n\n## 1.0.0\n\n- 首版\n"
+        new_log = ver.make_log(log, "1.0.0", "1.0.1", ["新版"], "2026-12-29")
+        out = ver.make_readme(ver.make_readme(doc, log), new_log)
+        self.assertEqual(out, ver.make_readme(out, new_log))
+        self.assertEqual(out.count("- 首版"), 1)
+        self.assertLess(out.index("- 新版"), out.index("Keep this guide"))
+        self.assertLess(out.index("Keep this guide"), out.index("- 首版"))
+        self.assertTrue(out.endswith("End"))
+        with self.assertRaises(ValueError):
+            ver.make_readme("Missing markers", new_log)
 
     def test_semver(self):
         self.assertEqual(ver.version_tuple("1.3.0"), (1, 3, 0))
