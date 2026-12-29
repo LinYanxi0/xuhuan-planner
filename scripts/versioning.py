@@ -87,7 +87,8 @@ def make_readme(text, log):
     link = f"https://github.com/Tomiko111/xuhuan-planner/releases/download/v{version}/xuhuan-planner-{version}.zip"
     current = f"## 当前版本 v{version}\n\n"
     current += "\n".join("- " + line for line in info["changes"])
-    current += f"\n\n[下载 v{version} 离线包]({link}) · [查看历史版本](#历史版本更新)"
+    release = f"https://github.com/Tomiko111/xuhuan-planner/releases/tag/v{version}"
+    current += f"\n\n[下载 v{version} 当前构建]({release}) · [首发 ZIP]({link}) · [查看历史版本](#历史版本更新)"
     history = []
     for index, header in enumerate(headers[1:], start=1):
         end = headers[index + 1].start() if index + 1 < len(headers) else len(log)

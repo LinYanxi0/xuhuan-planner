@@ -74,7 +74,7 @@ const Growth=(base=>{
   const ix=examples.indexOf(name==="塔菲"?"永雏塔菲":name==="东爱璃Lovely"?"东爱璃":name);
   return {focus:"will",star:null,skill:ix<0?[null,null,null,null]:samples[ix].slice(),v:nil(),t:rates(),earned:zeros()};
  };
- const blank=names=>({rounds:5,daysPerRound:2,fullRound:false,finalRush:true,considerGroup:false,considerCup:false,limit:3,people:names.map(person),fans:null,pts:null,chips:null,fanAdd:0,ptAdd:0,
+ const blank=names=>({rounds:5,daysPerRound:2,fullRound:false,finalRush:false,considerGroup:false,considerCup:false,limit:3,people:names.map(person),fans:null,pts:null,chips:null,fanAdd:0,ptAdd:0,
    goal:goal(),purchases:0,owned:null,sense:null,slots:null,capacity:36,shows:[],last:[],selected:-1,compact:false,boardSeen:false});
  function initial(){
   const o=base.initial();o.cores=[0,1];o.team=examples.slice();o.sim=blank(o.team);o.logicBonus=0;o.date=false;o.pick=-1;o.before=true;return o;
@@ -127,7 +127,8 @@ const Growth=(base=>{
    fresh.team=["","","",""];
    fresh.talk=o.talk;fresh.nextTalk=fromStart?o.talk:o.nextTalk;
    fresh.before=o.before!==false;
-   for(const k of ["rounds","daysPerRound","fullRound","finalRush","considerGroup","considerCup","limit","compact"])s[k]=prior[k];
+   for(const k of ["rounds","daysPerRound","fullRound","considerGroup","considerCup","limit","compact"])s[k]=prior[k];
+   s.finalRush=!fromStart&&prior.finalRush===true;
    s.boardSeen=!!prior.boardSeen;
    if(!fromStart){
      for(const k of ["day","k","s","w","logicBonus","g","nextK"])fresh[k]=o[k];
@@ -149,7 +150,7 @@ const Growth=(base=>{
   o.logicBonus??=0;
   for(const p of s.people)p.focus??="will";
   s.fullRound??=false;
-  s.finalRush??=true;
+  s.finalRush??=false;
   s.considerGroup??=o.eve?.mode===1;
   s.considerCup??=false;
   if(s.purchases===undefined)s.purchases=null;

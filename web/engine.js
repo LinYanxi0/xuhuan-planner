@@ -56,7 +56,7 @@ const Engine=(()=>{
     return d>last-span(o)&&d<=last;
   }
   const lastTraining=(o,offset=0)=>!!o?.sim&&o.day+offset===o.sim.rounds*span(o);
-  const canRush=(o,offset=0)=>finalRound(o,offset)&&o.sim.finalRush!==false;
+  const canRush=(o,offset=0)=>finalRound(o,offset)&&o.sim.finalRush===true;
   const fullMask=day=>I.reduce((m,i)=>day[i]>=100?m|bits[i]:m,0);
   function pressure(p,v,rush=false){
     const value=v===0?Math.max(0,p-30):p+(v&4?20:0)+(v&3?30:0);

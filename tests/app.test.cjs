@@ -5,8 +5,24 @@ const E=require("../web/growth.js");
 const Share=require("../web/transfer.js");
 const Programs=require("../web/catalog.js");
 
-test("默认第 14 天可冲刺，晨压 90 同时直播和训练按 100 结算，属性和粉丝各计一次",()=>{
+test("末轮冲刺默认关闭，旧进度缺少开关也须主动开启，重新开局不继承本局选择",()=>{
+  for(const len of [1,2,3,5,99])for(const fullRound of [false,true]){
+    const o=E.setLength(E.initial(),len);o.day=E.totalDays(o);
+    o.sim.fullRound=fullRound;o.p=[90,89,80,70];
+    assert.equal(o.sim.finalRush,false);assert(!E.canRush(o));
+    assert.deepEqual(E.plan(o)[0].day,[60,59,50,90]);
+    delete o.sim.finalRush;
+    assert(!E.canRush(o));assert.equal(E.forecastAction(o,0,5),140);
+    E.upgrade(o);assert.equal(o.sim.finalRush,false);
+    o.sim.finalRush=true;
+    assert(E.canRush(o));assert.equal(E.forecastAction(o,0,5),100);
+    assert(Share.decode(Share.encode(o,E),E).sim.finalRush);
+    assert(E.clearRoster(o,false).sim.finalRush);assert(!E.clearRoster(o,true).sim.finalRush);
+  }
+});
+test("第 14 天手动开启冲刺，晨压 90 同时直播和训练按 100 结算，属性和粉丝各计一次",()=>{
   const o=E.setDate(E.initial(),14);o.p=[90,89,80,70];o.sim.limit=1;
+  o.sim.finalRush=true;
   o.sim.shows=[{...E.card(1),host:0}];o.sim.fans=8000;o.sim.pts=50;
   assert(E.lastTraining(o)&&E.canRush(o));assert.equal(E.rules(o).why,"");
   const plan=E.plan(o),z=plan[0];
@@ -33,6 +49,7 @@ test("按轮数和轮长判断收官，手动满压、关闭冲刺、禁训与�
   for(const len of [1,2,3,5,99])for(const rounds of [1,2,5]){
     const o=E.setLength(E.initial(),len);o.sim.rounds=rounds;o.day=E.totalDays(o);
     assert.equal(E.currentDate(o),rounds*(len+1)-1);
+    o.sim.finalRush=true;
     o.p=[50,70,79,99];o.pins=[5,2,0,1];const plans=E.plan(o);
     assert.deepEqual(plans[0].day,[100,100,49,100]);assert(E.valid(E.lock(o,plans)));
     assert.equal(E.plan({...o,ban:[1,0,0,0]}),null);
@@ -48,6 +65,7 @@ test("按轮数和轮长判断收官，手动满压、关闭冲刺、禁训与�
 });
 test("提前满压后两天禁训，行动后的约会和情绪管理不会清除禁训",()=>{
   const o=E.setLength(E.initial(),4);o.sim.rounds=1;o.sim.fullRound=true;
+  o.sim.finalRush=true;
   o.p=[90,0,0,0];o.pins[0]=5;o.date=true;o.before=false;o.pick=0;
   const plan=E.plan(o),z=plan[0];assert.equal(z.day[0],100);assert.equal(z.adjusted[0],80);
   assert(!(plan[1].T&1));assert(!(plan[2].T&1));
@@ -68,11 +86,12 @@ test("提前满压后两天禁训，行动后的约会和情绪管理不会清�
 test("冲刺只在末轮生效，预排对提前满压和最后一天采用不同取舍",()=>{
   for(const full of [false,true]){
     const o=E.initial();o.day=9;o.sim.fullRound=full;o.p=[90,0,0,0];o.noStream=true;
+    o.sim.finalRush=true;
     const a=E.plan(o);assert.equal(a[0].T&1,0);assert(a[1].T&1);
     o.pins[0]=1;const pinned=E.plan(o);assert.equal(pinned[0].day[0],100);assert(!(pinned[1].T&1));
     const old=E.initial();old.day=10;old.p=[90,89,95,96];old.sim.finalRush=false;
     const night=E.lock(old,E.plan(old));delete night.sim.finalRush;
-    assert(E.valid(night));E.upgrade(night);assert(night.sim.finalRush);
+    assert(E.valid(night));E.upgrade(night);assert.equal(night.sim.finalRush,false);
     assert.equal(E.plan(night)[0].L,0);assert.equal(E.plan(night)[0].T,0);
   }
   const x=E.initial();x.sim.finalRush="true";assert(!E.valid(x));
@@ -633,7 +652,7 @@ test("1 到 5 轮会正常结束，跨轮保留持有量及购买次数",()=>{
     for(let d=1;d<=2*r;d++){
       const l=E.lock(o,E.plan(o));if(!(d%2))l.match=true;
       const z=E.plan(l)[0];
-      assert(Math.max(...z.day)<=(E.finalRound(l)?100:99));
+      assert(Math.max(...z.day)<100);
       if(d===2*r)assert.deepEqual(z.ban,[0,0,0,0]);
       o=E.advance(l,z,true);assert(E.valid(o));assert.equal(o.sim.purchases,3);assert.equal(o.sim.owned,7);
       if(d===2&&r>1)assert.equal(o.sim.goal.type,"cards");

@@ -46,7 +46,21 @@ function group(id,opts,click){
 const select=(id,value,disabled=false)=>$(id).querySelectorAll("button").forEach(b=>{b.setAttribute("aria-pressed",String(+b.value===value));b.disabled=disabled});
 let timer;
 function note(s){$("toast").textContent=s;clearTimeout(timer);timer=setTimeout(()=>$("toast").textContent="",3600)}
-const storage=read(key);
+function readProgress(){
+  const saved=read(key);
+  // Earlier builds persisted an automatic true even before the final round.
+  // Never re-evaluate a confirmed day with a different pressure limit.
+  if(saved&&!saved.usesRushOptIn){
+    for(const item of [saved.state,...(Array.isArray(saved.past)?saved.past:[])]){
+      if(item?.sim?.finalRush===true&&!item.phase){
+        item.sim.finalRush=false;
+        item.lock=null;
+      }
+    }
+  }
+  return saved;
+}
+const storage=readProgress();
 if(E.valid(storage?.state)&&!storage.state.forming)teamNames=E.team(storage.state);
 if(page==="guide"){
   reference(esc);const r=read(prefs);
@@ -73,11 +87,11 @@ if(page==="guide"){
   }
   function guide(){
     select("gn",n);write(prefs,{n,amount:t});
-    const previous=read(key)?.state,cores=E.valid(previous)?(previous.cores||[0,1]):[0,1];
+    const previous=readProgress()?.state,cores=E.valid(previous)?(previous.cores||[0,1]):[0,1];
     teamNames=E.valid(previous)&&!previous.forming?E.team(previous):E.examples.slice();
     const old=E.valid(previous)?previous:null,len=E.span(old),rounds=old?.sim?.rounds||5;
     const sample=E.initial(),rows=[],counts=[0,0,0];
-    Object.assign(sample,{n,cores,talk:t,nextTalk:t});Object.assign(sample.sim,{rounds,daysPerRound:len,finalRush:old?.sim?.finalRush!==false});
+    Object.assign(sample,{n,cores,talk:t,nextTalk:t});Object.assign(sample.sim,{rounds,daysPerRound:len,finalRush:old?.sim?.finalRush===true});
     if(old?.sim&&!old.forming)sample.sim.people.forEach((p,i)=>{
       p.t=old.sim.people[i].t;p.focus=old.sim.people[i].focus??"will";
     });
@@ -123,7 +137,7 @@ function restoreLink(){
 }
 function save(){
   past=past.slice(-30);
-  if(!write(key,{state,past}))$("disk").textContent="浏览器未能保存。可复制进度链接继续使用。";
+  if(!write(key,{state,past,usesRushOptIn:true}))$("disk").textContent="浏览器未能保存。可复制进度链接继续使用。";
 }
 function push(){past.push(JSON.parse(JSON.stringify(state)))}
 function modal(title,msg,ok,callback,url){
@@ -602,7 +616,7 @@ function renderRush(o,z){
   $("rushStage").textContent=last?"最后一个养成日":"距收官赛还有 "+(E.totalDays(o)-o.day+1)+" 个养成日";
   $("rushPanel").classList.toggle("active",active);
   const names=hit?who(hit)+(o.phase?"已满压。":"预计满压。"):"";
-  $("rushHint").textContent=!active?"已关闭冲刺，白天压力须低于 100。":names+(last?
+  $("rushHint").textContent=!active?"默认关闭，白天压力须低于 100。"+(o.phase?"白天安排已锁定。":"勾选后允许满压换取额外收益。") :names+(last?
     "今天可以同时直播和训练，压力封顶 100。满压不影响明天的比赛，赛后本关结束。":
     "满压后两个自然日不能训练，排班会比较今天的收益和后续损失。")+(o.ban?.some(Boolean)?" 已有禁训仍然生效。":"");
 }
@@ -779,7 +793,7 @@ $("reset").onclick=()=>{
  chooseStart($("startDay"));$("restartAt").hidden=false;
  modal("重新开局","可从指定天数开始。保留队员、专长、训练增量与倾向、人数上限和关卡长度，清空属性进度、压力、禁训及本轮数据。只想改日期请用「设置天数」。","重新开局",()=>{
  push();const old=state.sim;state={...E.initial(),n:state.n,cores:state.cores.slice(),talk:state.talk,nextTalk:state.talk,team:teamNames.slice(),notes:state.notes?.slice()||["","","",""]};
- Object.assign(state.sim,{daysPerRound:E.span({sim:old}),fullRound:!!old.fullRound,finalRush:old.finalRush!==false,considerGroup:!!old.considerGroup,considerCup:!!old.considerCup,limit:old.limit,rounds:old.rounds,compact:old.compact,boardSeen:!!old.boardSeen,people:old.people.map(p=>({...E.copy(p),v:[null,null,null],earned:[0,0,0]}))});E.finishRoster(state);state=E.setDate(state,+$("startDay").value,true);refresh()
+ Object.assign(state.sim,{daysPerRound:E.span({sim:old}),fullRound:!!old.fullRound,considerGroup:!!old.considerGroup,considerCup:!!old.considerCup,limit:old.limit,rounds:old.rounds,compact:old.compact,boardSeen:!!old.boardSeen,people:old.people.map(p=>({...E.copy(p),v:[null,null,null],earned:[0,0,0]}))});E.finishRoster(state);state=E.setDate(state,+$("startDay").value,true);refresh()
  });
 };
 $("modal").addEventListener("close",()=>{$("restartAt").hidden=true});
@@ -829,5 +843,5 @@ $("wipe").onclick=()=>{
 };
 restoreLink();refresh();
 window.addEventListener("hashchange",()=>{restoreLink();refresh()});
-window.addEventListener("pageshow",ev=>{if(ev.persisted){const data=read(key);if(E.valid(data?.state)){state=data.state;past=data.past||[];refresh()}}});
+window.addEventListener("pageshow",ev=>{if(ev.persisted){const data=readProgress();if(E.valid(data?.state)){state=data.state;past=data.past||[];refresh()}}});
 })();
