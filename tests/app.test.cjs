@@ -5,6 +5,81 @@ const E=require("../web/growth.js");
 const Share=require("../web/transfer.js");
 const Programs=require("../web/catalog.js");
 
+test("十种训练属性倾向均按实际增量比较，主副项互换会改变选择",()=>{
+  const weights={will:[3,0,0],logic:[0,3,0],sense:[0,0,3],
+    "will-logic":[2,1,0],"will-sense":[2,0,1],"logic-will":[1,2,0],
+    "logic-sense":[0,2,1],"sense-will":[1,0,2],"sense-logic":[0,1,2],all:[1,1,1]};
+  assert.deepEqual(E.focusModes.map(m=>m.id),Object.keys(weights));
+  for(const [id,w] of Object.entries(weights)){
+    const score=v=>v.reduce((total,value,j)=>total+value*w[j],0)/3;
+    for(const matrix of [E.rates(),[[68,10,15],[56,61,35],[25,41,55]]]){
+      let o=E.setLength(E.initial(),1);o.n=1;o.sim.people[0].t=matrix;o.noStream=true;
+      o=E.setFocus(o,0,id);const z=E.plan(o)[0],gain=E.calc(o,z);
+      const best=Math.max(...matrix.map(score));
+      assert.equal(gain.focusGain,best);
+      assert.equal(score(gain.rows[0].tr),best);
+      assert.equal(gain.will,gain.rows[0].tr[0]);
+      assert.deepEqual(E.apply(o,z).people[0].earned,gain.rows[0].tr);
+    }
+  }
+  const o=E.initial();o.n=1;
+  assert.equal(E.plan(E.setFocus(o,0,"will-logic"))[0].train[0],1);
+  assert.equal(E.plan(E.setFocus(o,0,"logic-will"))[0].train[0],3);
+});
+test("双核分别计算倾向，实际直播和主持人收益只结算一次，快捷模式也支持逻辑",()=>{
+  let o=E.setLength(E.initial(),1);o.sim.limit=2;
+  o.sim.shows=[{...E.card(),extra:[1,50,0],common:[0,3,2],fans:200,pts:60}];
+  o.pins=[5,5,0,0];o=E.setFocus(o,1,"logic");
+  const first=E.plan(o)[0],r=E.calc(o,first);
+  assert.equal(first.anchor,1);assert.equal(r.focusGain,66+24+53);
+  assert.equal(r.will,133);assert.deepEqual(r.rows[1].live,[1,53,2]);assert.equal(r.fans,200);
+  o=E.setFocus(E.setFocus(o,0,"logic"),1,"will");
+  assert.equal(E.plan(o)[0].anchor,0);
+  o=E.setLength(o,2);o.sim.shows=[];o.k=2;o.nextK=2;o.logicBonus=1;
+  const plans=E.plan(o);assert.deepEqual(E.calc(o,plans[0]).rows[0].live,[0,52,0]);
+  assert.equal(E.num[plans[1].L],2);
+  assert(E.calc(o,plans[1]).rows.every(row=>row.live[1]===0));
+});
+test("调换核心和队伍顺序时倾向跟随本人，辅助仍先练感知，转移进度保留设置",()=>{
+  let o=E.setFocus(E.setFocus(E.initial(),0,"logic"),1,"sense-will");
+  o.n=1;assert.equal(E.focusFor(o,1).id,"sense");
+  assert.equal(E.plan(o)[0].train[1],2);
+  E.setLeader(o,0,1);assert.equal(E.focusFor(o,1).id,"sense-will");assert.equal(E.focusFor(o,0).id,"sense");
+  o.n=2;E.remap(o,[2,3,1,0]);assert.deepEqual(o.cores,[2,3]);
+  assert.equal(E.focusFor(o,3).id,"logic");assert.equal(E.focusFor(o,2).id,"sense-will");
+  const copy=Share.decode(Share.encode(o,E),E);
+  assert.equal(E.focusFor(copy,2).id,"sense-will");assert.equal(E.focusFor(copy,3).id,"logic");
+  const cleared=E.clearRoster(copy,true);assert(cleared.sim.people.every(p=>p.focus==="will"));
+  const old=E.initial();old.sim.people.forEach(p=>delete p.focus);delete old.logicBonus;
+  assert(E.valid(old));assert.deepEqual(E.plan(old),E.plan(E.initial()));E.upgrade(old);
+  assert(old.sim.people.every(p=>p.focus==="will"));assert.equal(old.logicBonus,0);
+  for(const bad of ["not-a-focus",null,["logic"],{},12]){
+    const malformed=E.copy(o);malformed.sim.people[0].focus=bad;
+    assert(!E.valid(malformed));assert.equal(E.setFocus(o,2,bad),o);
+  }
+});
+test("两种预排都按个人倾向计算，夜间调整不改变已锁定的动作，门槛与手动指定优先",()=>{
+  for(const full of [false,true]){
+    let o=E.setLength(E.initial(),4);o.sim.fullRound=full;
+    o=E.setFocus(E.setFocus(o,0,"logic"),1,"sense");const plans=E.plan(o);
+    assert.equal(plans.length,full?4:2);
+    const report=E.projection(o,plans);
+    assert.equal(report.focusGain,report.rows.reduce((a,b)=>a+b.gain.rows[0].delta[1]+b.gain.rows[1].delta[2],0));
+    for(const day of plans){if(day.T&1)assert.equal(day.train[0],3);if(day.T&2)assert.equal(day.train[1],2)}
+    const n=E.lock(o,plans),changed=E.setFocus(n,0,"will");
+    assert.deepEqual(changed.lock,n.lock);
+    const night=E.plan(changed)[0];
+    assert.equal(night.train[0],3);assert.deepEqual(E.calc(changed,night).rows[0].tr,E.rates()[1]);
+    const tomorrow=E.advance(changed,night);
+    assert.equal(E.focusFor(tomorrow,0).id,"will");assert.equal(E.plan(tomorrow)[0].train[0],1);
+  }
+  let o=E.setLength(E.initial(),1);o.n=1;o=E.setFocus(o,0,"logic");o.pins=[-1,0,0,0];
+  o.sim.goal.value=38;o.sim.people[0].v=[0,0,0];
+  assert.equal(E.plan(o)[0].train[0],2);
+  o.pins[0]=1;assert.equal(E.plan(o)[0].train[0],1);
+  o.p[0]=70;assert.equal(E.plan(o),null);
+});
+
 test("整轮模式会把第三天能取得的感知计入今天的训练取舍",()=>{
   const o=E.setLength(E.initial(),3);o.n=1;o.sim.rounds=1;
   o.sim.goal={...E.goal(),type:"total",value:300};

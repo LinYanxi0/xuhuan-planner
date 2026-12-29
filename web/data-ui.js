@@ -241,19 +241,21 @@ function rowCheck(name,desc,known,done){
    const card=E.showOf(o,z),s=o.sim;
    const stream=!z.L?"今天没有安排直播。":card?`${esc(card.title)} · ${dname(z.anchor)} 主持。${s.selected>=0?"只比较指定场次。":"已比较符合专长和人数要求的组合。"}${s.compact?"达标后优先少上人。":""}本场粉丝 ${card.fans===null?"未填":"+"+number(card.fans)}，积分 ${card.pts===null?"未填":"+"+number(card.pts)}。`:"快捷模式按档位估算。填入候选直播后可比较门槛、主持人和实际收益。";
    const reasons=jobs.map((job,i)=>{
-     const row=E.trainingKind(job),p=s.people[i],primary=E.isCore(o,i)?0:2;
-     const pinned=o.pins?.[i]>=0;
-     if(row<0)return `<div class="whyRow"><b>${dname(i)} · ${E.labels[job]}</b>　${pinned?"手动安排":o.ban?.[i]?"禁训中":"保留压力余量"}</div>`;
-     const values=p.t.map(t=>t[primary]),goal=E.dims[primary];
-     const why=pinned?"手动安排":values[row]===Math.max(...values)?goal+"增量最高":"优先补感知缺口";
+     const row=E.trainingKind(job),p=s.people[i],mode=E.focusFor(o,i);
+     const pinned=o.pins?.[i]>=0,role=E.isCore(o,i)?mode.label:"辅助 · 感知";
+     if(row<0)return `<div class="whyRow"><b>${dname(i)} · ${E.labels[job]}</b>　${pinned?"手动安排":o.ban?.[i]?"禁训中":"保留压力余量"}<span>${role}</span></div>`;
+     const values=p.t.map(t=>E.focusValue(mode,t)),single=mode.order.length===1;
+     const best=Math.max(...values),goal=single?E.dims[mode.order[0]]:"加权增量";
+     const why=pinned?"手动安排":o.phase?"已锁定白天安排":values[row]===best?(single?goal+"增量最高":"加权增量最高"):"优先补感知缺口";
      const compare=values.map((v,j)=>{
        const text=E.kinds[j].slice(0,2)+" +"+number(v);
        return j===row?"<strong>"+text+"</strong>":text;
      }).join("　");
-     return `<div class="whyRow"><b>${dname(i)} · ${E.kinds[row]}</b>　${why}<span>${goal}　${compare}</span></div>`;
+     const rule=single?goal:mode.label+"（"+(mode.order.length===2?"2∶1":"等权")+"）";
+     return `<div class="whyRow"><b>${dname(i)} · ${E.kinds[row]}</b>　${why}<span>${rule}　${compare}</span></div>`;
    }).join("");
    return `<details class="basis"><summary>为什么这样排 · 查看三种训练的收益</summary><p>${stream}</p>
-     <p>先保证压力低于 100，尊重手动安排和禁训。辅助比较感知，核心比较意志，核心可为感知门槛调整训练。下表仅比较单次训练，不含直播与事件。</p>${reasons}</details>`;
+     <p>手动安排、压力限制和比赛门槛优先。核心按各自倾向比较，双项取主次 2∶1 的加权平均，三项取平均。辅助比较感知。下表只比较训练，不含直播与事件。</p>${reasons}</details>`;
  }
  function detail(o,z){
    const card=E.showOf(o,z),jobs=E.actions(z,o,o.pins);
@@ -301,7 +303,7 @@ function rowCheck(name,desc,known,done){
   $("todayNumbers").querySelectorAll("[data-cell]").forEach(b=>b.onclick=()=>editDaily(o,z,...b.dataset.cell.split(",").map(Number)));
   $("dayEdits").textContent=edited?"今日已修正 "+n+" 项 · 仅当天有效":night?"遇到事件？可按实际结果修正":"自动估算 · 可按事件修正";
   $("dayEdits").classList.toggle("green",edited);
-  $("gain").innerHTML=[["训练人次",gain.count,"人次"],["核心意志",signed(gain.will),"点"],["全队感知",signed(gain.per),"点"]].map(([n,v,u])=>`<div><small>${n}</small><b>${v}</b><span>${u}</span></div>`).join("");
+  $("gain").innerHTML=[["训练人次",gain.count,"人次"],[E.focusLabel(o),signed(gain.focusGain),"点"],["全队感知",signed(gain.per),"点"]].map(([n,v,u])=>`<div><small>${n}</small><b>${v}</b><span>${u}</span></div>`).join("");
   }
   if(!m)return;
   const win=o.complete?.win,done=!!o.complete,last=o.day===E.totalDays(o),cur=direct?s:E.apply(o,z),end=E.after(direct?o.p:z.end,!!win);

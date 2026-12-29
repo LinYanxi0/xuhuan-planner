@@ -51,7 +51,7 @@ function makeDailyEditor({E,$,esc,commit,note,readState}){
    if(rerank)actual=E.plan(candidate)?.[0]||day;
    const r=E.calc(candidate,actual),s=E.slots(E.apply(candidate,actual));
    const diff=E.actions(actual,candidate,candidate.pins).some((x,i)=>x!==E.actions(day,source,source.pins)[i])||actual.anchor!==day.anchor||actual.program!==day.program||actual.dated!==day.dated;
-   $("deltaTotals").innerHTML=`<span>核心意志 <b>${signed(r.will)}</b></span><span>全队感知 <b>${signed(r.per)}</b></span>${s.total===null?"":'<span>感知合计 <b>'+E.clean(s.total)+'</b></span>'}`;
+   $("deltaTotals").innerHTML=`<span>${E.focusLabel(candidate)} <b>${signed(E.clean(r.focusGain))}</b></span><span>全队感知 <b>${signed(r.per)}</b></span>${s.total===null?"":'<span>感知合计 <b>'+E.clean(s.total)+'</b></span>'}`;
    warning.textContent=diff?"重新推荐将改变白天安排":n?`本日已修正 ${n} 项`:"全部按自动估算";
    $("deltaScope").textContent=source.phase?"仅修正这一天的属性。已完成的安排、压力和长期训练参数保持不变。":diff?"上表对照原安排填写，下方合计已按重新推荐的动作计算。修正差额跟随本人，只在今天有效。":"只保留今天与自动估算的差额。换行动时，差额会加在新估算上。进入下一天后自动清空。";
    button.disabled=!E.valid(candidate);

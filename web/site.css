@@ -721,6 +721,24 @@ article.omit .scanCard{opacity:.5}
 .leaderFields label{flex:1;min-width:0;color:var(--muted);font-size:.87rem}
 .leaderFields select{margin-top:4px;background-color:#13292c;color:var(--green);border-color:#345a52;padding:10px 27px 10px 9px;background-position:right 8px center;font-size:.91rem}
 .leaderFields select:disabled{cursor:default}
+.focusPanel{padding:14px 0 15px;margin:0 0 14px;border-block:1px solid var(--edge)}
+.focusHeader{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:10px;font-size:.93rem}
+.focusHeader b{font-weight:600}
+.focusHeader span{color:var(--muted);font-size:.81rem}
+.control .focusChoice{display:grid;grid-template-columns:minmax(0,1fr) minmax(155px,60%);align-items:center;gap:8px;margin:8px 0}
+.focusChoice>span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:#d9e1f1}
+.control .focusChoice select{font-size:.91rem;padding:9px 26px 9px 10px;background-position:right 8px center;margin:0;color:var(--green);border-color:#365956}
+.focusChoice optgroup,.focusChoice option{color:var(--text);background:var(--panel)}
+.focusChoice option:checked{color:var(--green)}
+#focusHint{margin-bottom:0;line-height:1.5;font-size:.855rem}
+.bonusFields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.control .bonusFields label{min-width:0;margin:0;color:var(--muted)}
+.bonusFields input{padding-inline:7px}
+.gainrow>div{min-width:0;overflow-wrap:anywhere}
+@media(max-width:720px){
+ .control .focusChoice select{font-size:1rem;min-height:42px}
+ .control .focusChoice{grid-template-columns:minmax(0,1fr) minmax(158px,60%)}
+}
 #teamFields .teamTitle,.moveButtons{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .moveButtons .textbtn{padding:4px 12px;min-height:34px}
 .moveButtons button:disabled{opacity:.38}

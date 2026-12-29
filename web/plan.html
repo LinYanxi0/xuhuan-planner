@@ -50,6 +50,12 @@
           <label><span id="firstLabel">核心一</span><select id="primary"></select></label>
           <label id="secondLabel">核心二<select id="secondary"></select></label>
         </div>
+        <section class="focusPanel" aria-labelledby="focusTitle">
+          <div class="focusHeader"><b id="focusTitle">训练属性倾向</b><span>按队员保存</span></div>
+          <label class="focusChoice"><span id="focusName0"></span><select id="focus0" aria-describedby="focusHint"></select></label>
+          <label class="focusChoice" id="secondFocus"><span id="focusName1"></span><select id="focus1" aria-describedby="focusHint"></select></label>
+          <p class="helper" id="focusHint"></p>
+        </section>
         <div class="row field"><label for="talkValue">情绪管理减压</label><div id="talk" class="step relief"><button type="button" data-inc="-1" aria-label="今晚减压值减一">−</button><input id="talkValue" type="number" min="0" max="100" step="1" inputmode="numeric" required><button type="button" data-inc="1" aria-label="今晚减压值加一">＋</button></div></div>
         <div class="helper" id="nightHint">约会默认先减 20。晚上可修正压力并选择减压活动。</div>
         <div id="traits" class="helper" hidden></div>
@@ -63,9 +69,13 @@
         <label for="s" id="small">小播两次加成
           <select id="s"><option value="?">暂不计加成</option><option value="20">意志 × 2</option><option value="11">意志 + 感知</option><option value="10">意志 + 逻辑</option><option value="02">感知 × 2</option><option value="01">感知 + 逻辑</option><option value="00">逻辑 × 2</option></select>
         </label>
-        <div id="large" hidden class="both">
-          <label>每人意志加成<input class="decimal" id="w" type="number" inputmode="decimal" min="0" max="1000000" step="any" placeholder="份"></label>
-          <label>每人感知加成<input class="decimal" id="g" type="number" inputmode="decimal" min="0" max="1000000" step="any" placeholder="份"></label>
+        <div id="large" hidden>
+          <div class="fieldlabel">每人直播加成（份）</div>
+          <div class="bonusFields">
+            <label>意志<input class="decimal" id="w" type="number" inputmode="decimal" min="0" max="1000000" step="any" placeholder="0"></label>
+            <label>逻辑<input class="decimal" id="logicBonus" type="number" inputmode="decimal" min="0" max="1000000" step="any" placeholder="0"></label>
+            <label>感知<input class="decimal" id="g" type="number" inputmode="decimal" min="0" max="1000000" step="any" placeholder="0"></label>
+          </div>
         </div>
         <label id="oldNeed">全队感知还差多少份<input id="need" class="decimal" type="number" inputmode="decimal" min="0" max="1000000" step="any" placeholder="可留空"></label>
         <div class="helper">快捷估算用训练份数。如有具体要求和数值，请选「填写点数」。</div>
@@ -154,10 +164,11 @@
         <p>情绪管理给一人减压，默认 56。勾选后可将夜聊大会或奇迹杯加入比较，每晚只选一个活动。夜聊大会全员减 10，实际抽中的一人再减 15。奇迹杯胜利仅 MVP 减 70，失败仅 SVP 减 50，结果和人选每晚重新填写，与轮末比赛独立。压力最低为 0。</p>
         <p>发生随机事件后，优先保留下次直播和核心训练机会，再比较可训练人数、最高压力与总压力。抽取结果揭晓前，夜聊大会仅按保底减压推荐。禁训默认按两个自然日计算，比赛日也计入，可在队员设置里校正。</p>
         <p>晨压加上白天行动必须小于 100。优先开你选的最高档，人数压力不允许时尝试降档。若当天并没开放该档，请按实际选项调整。</p>
-        <p>先排除会爆压、禁训或违反手动安排的方案。训练按每名队员录入的九个数比较。辅助取感知增量最高的一项，核心优先意志。有感知数值门槛时，会比较核心改练其他项目能否达标。逻辑作为同收益时的参考。</p>
+        <p>每名核心可分别设置「训练属性倾向」。单项比较该属性的实际增量。双项按（主项 × 2 ＋ 副项）÷ 3 比较，三项取平均值。每名核心权重相同，双核的加权增量相加。分数只用于推荐，实际三项属性分别照常结算。</p>
+        <p>辅助优先选择感知增量最高的训练。队员切回核心时恢复自己的倾向。若感知尚未达标，核心也可能改选能补足缺口的项目。手动安排、禁训和压力限制优先。</p>
         <p>快捷模式按直播规模和训练比例估算，感知缺口的 1 份以该队员一次训练最多能增加的感知为准。填写具体直播后，按唱歌、跳舞、游戏、杂谈逐项相加，校验人数上限与指定主持人。所有参播者获得参与者加成，主持人再拿额外加成。</p>
         <p>优先安排可行的直播。无人可参播或没有满足要求的场次时，照常安排训练和休息。游戏事件导致无法开播时，可勾选「今日不开播」。已指定的直播会取消，组合行动保留训练，只直播的队员恢复自动。下一养成日重新判断。</p>
-        <p>在可开播的方案中，比较已知的粉丝和感知目标、后续开播机会、参播人数偏好、核心意志与训练收益。芯盒星数和心得卡由你核对。</p>
+        <p>在可开播的方案中，比较已知的粉丝和感知目标、后续开播机会、参播人数偏好、各核心按倾向计算的训练和直播收益。芯盒星数和心得卡由你核对。</p>
         <p>「今明两天」最多比较今天和明天。「本轮剩余」从今天推算到本轮最后一个养成日，比较多种参播、训练、休息和减压组合，让后续天数影响今天的安排。长赛程只保留部分候选方案，不能保证数学上的全局最优。</p>
         <p>未来按预估档位和情绪管理减压值排班，不预加未知直播收益，也不假设触发约会、夜聊大会或奇迹杯。手动安排只在今天生效。夜晚填写实压和活动后，预排会跟着更新。预排不结算，也不跨越比赛日。</p>
         <p>白天开始时可导入四人整队图，识别名称、意志、逻辑、感知和四项直播专长。整队图没有压力，首次导入默认 0，之后按姓名保留晨压。个人详情图仍读取图中的压力。</p>
